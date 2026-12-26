@@ -13,9 +13,56 @@ from urllib.request import urlopen
 def check(root, browser):
     url = 'http://127.0.0.1:18787/'
     page = browser.new_page()
-    page.set_default_timeout(20000)
+    page.set_default_timeout(45000)
     page.goto(url)
     page.wait_for_function('video.readyState >= 2')
+    page.on("pageerror", lambda error: print("Browser error", error))
+    assert page.locator('.field').count() == 7
+    page.locator('.jump').first.click()
+    page.wait_for_function("video.currentTime > 4")
+    power = page.locator('[data-key="hit.power"]')
+    power.fill('85')
+    page.wait_for_selector('#still:visible')
+    page.wait_for_function("document.getElementById('still').naturalWidth===960")
+    updates = power.evaluate("""async slider => {
+        let count = 0;
+        const observer = new MutationObserver(() => count++);
+        observer.observe(document.getElementById('still'), {attributeFilter:['src']});
+        for (let i=1; i<=85; i++) {
+            slider.value = i;
+            slider.dispatchEvent(new Event('input'));
+            await new Promise(resolve => setTimeout(resolve, 12));
+        }
+        observer.disconnect();
+        return count;
+    }""")
+    print("During continuous drag:", updates, "frames")
+    assert updates >= 2
+    first = page.locator('#still').get_attribute('src')
+    page.locator('[data-key="hit.color"]').fill('#37b9ff')
+    page.locator('[data-key="hit.shake"]').click()
+    page.locator('[data-key="hit.decay"]').select_option('线性')
+    page.locator('[data-key="hit.duration"]').fill('0.5')
+    page.wait_for_function("src => document.getElementById('still').src !== src", arg=first)
+    page.wait_for_timeout(300)
+    if os.getenv("REVIEW_SCREENSHOT"):
+        page.screenshot(path=os.environ["REVIEW_SCREENSHOT"])
+    assert not (root / 'parameters.json').exists()
+    page.click('#discard')
+    assert power.input_value() == '60'
+    assert not page.locator('#still').is_visible()
+    power.fill('85')
+    page.click('#apply')
+    page.wait_for_function("video.readyState>=2 && !document.querySelector('#groups').inert && document.querySelector('#still').hidden")
+    assert json.loads((root / 'parameters.json').read_text()) == {'hit.power':85}
+    page.reload()
+    page.wait_for_function('video.readyState >= 2')
+    assert power.input_value() == '85'
+    page.click('#defaults')
+    assert power.input_value() == '60'
+    page.click('#discard')
+    assert power.input_value() == '85'
+    print('PASS controls and persistence')
     box = page.locator('#ruler').bounding_box()
     page.mouse.move(box['x'] + box['width'] * .4, box['y'] + 12)
     page.mouse.down()
@@ -38,6 +85,7 @@ def check(root, browser):
     new = json.loads(state.read_text())
     assert old['version'] != new['version']
     assert all(abs(old[k]-new[k]) < .01 for k in ['time','start','end'])
+    assert power.input_value() == '85'
     page.keyboard.press('ArrowLeft')
     page.wait_for_timeout(350)
     assert abs(page.evaluate('video.currentTime') - new['time'] + 1/24) < .01
@@ -50,7 +98,7 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
-        for item in ('main.py','render.py','server.py'):
+        for item in ('main.py','render.py','server.py','worker.py','ui.py'):
             shutil.copy(item, root)
         for folder in ('assets','web'):
             shutil.copytree(folder, root / folder)

@@ -5,3 +5,9 @@
 - 对照 http://localhost:8787/status 的 version、busy 和 error 确认当前显示的是哪版。选区沿用时间码，剪辑改动时长后要结合前后画面判断。旧版反馈不会自动跟随片段位置。
 - 用 .venv/bin/python render.py output/check.png --frame 4.1 查画面。用 .venv/bin/python render.py output/check.mp4 --start 3.5 --end 5 核对动作和声音。时间按实际需求替换。
 - 直接局部修改 Python 源码，保留用户编辑。服务监听保存后重建。不要用手改预览文件代替修改源码。不要自动删除用户的反馈。
+
+## 可交互的 Python 工程
+
+- 把人想调整的创作意图变成可选的具名控件。一个控件可以联动多个模块。参考 main.py 和 README.md，避免让前端依赖具体的特效。
+- 先读已有的 parameters.json（如有）。保留用户设置和控件 ID。不要将用户试调结果擅自覆盖为源码默认值。
+- 逐帧计算中读取控件的 .value 才能随试调实时变化。构建期读取的值和声音需要应用后验证。避免在模块加载或 build() 里重复执行外部任务。

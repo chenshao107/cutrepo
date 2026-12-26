@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import ui
 import main
 
 
@@ -38,7 +39,7 @@ def render():
                                         '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
                          logger=None)
     if args.preview:
-        data = dict(title=getattr(main,'TITLE','main.py'), chapters=getattr(main,'CHAPTERS',[]),
+        data = dict(controls=ui.describe(), title=getattr(main,'TITLE','main.py'), chapters=getattr(main,'CHAPTERS',[]),
                     fps=clip.fps, duration=clip.duration, size=list(map(int,clip.size)))
         dest.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False))
 

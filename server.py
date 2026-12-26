@@ -9,6 +9,10 @@ from threading import Lock, Thread
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import ui
+from worker import Worker
+
+worker = Worker()
 os.chdir(Path(__file__).resolve().parent)
 CACHE = Path('.review')
 CACHE.mkdir(exist_ok=True)
@@ -18,10 +22,10 @@ status = {'busy': True, 'error': None}
 
 
 def changes():
-    files = [Path('main.py')]
+    files = [ui.PARAMS]
     for folder in ('assets', 'scenes', 'effects', 'analysis'):
         files.extend(p for p in Path(folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
-    files.extend(p for p in Path('.').glob('*.py') if p.name not in ('server.py','main.py'))
+    files.extend(p for p in Path('.').glob('*.py') if p.name not in ('server.py', 'worker.py', 'test_review.py'))
     return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files if p.exists())
 
 
@@ -36,7 +40,8 @@ def watch():
         if now == last:
             continue
         last = now
-        status.update(busy=True, error=None)
+        with lock:
+            status.update(busy=True, error=None)
         version = str(time.time_ns())
         target = CACHE / (version + '.mp4')
         try:
@@ -48,13 +53,15 @@ def watch():
             if changes() != now:
                 last = None
                 continue
+            worker.reload(version, bool(meta["controls"]))
             with lock:
                 status.update(version=version, meta=meta, busy=False)
             for old in sorted(CACHE.glob('[0-9]*.mp4'))[:-2]:
                 old.unlink(missing_ok=True)
                 old.with_suffix('.json').unlink(missing_ok=True)
         except Exception as exc:
-            status.update(busy=False, error=str(exc))
+            with lock:
+                status.update(busy=False, error=str(exc))
 
 
 def read_notes():
@@ -63,9 +70,13 @@ def read_notes():
 
 
 def save(name, value):
-    temp = CACHE / (name + '.tmp')
+    atomic_json(CACHE / (name + '.json'), value)
+
+
+def atomic_json(path, value):
+    temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
-    temp.replace(CACHE / (name + '.json'))
+    temp.replace(path)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -91,6 +102,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == '/':
             return self.reply(Path('web/index.html').read_bytes(), 'text/html; charset=utf-8')
+        if self.path in ('/controls.js', '/controls.css'):
+            mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
+            return self.reply((Path('web') / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         if self.path == '/status':
             with lock:
                 data = dict(status, notes=read_notes())
@@ -129,16 +143,48 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def control(self, data):
+        with lock:
+            if not status.get('version') or data['version'] != status['version']:
+                raise ValueError('预览版本已更新，请重试')
+            meta = status['meta']
+            values = ui.validate_all(meta['controls'], data['values'])
+            if self.path == '/parameters':
+                if status['busy']:
+                    raise ValueError('正在更新视频，请稍后重试')
+                # Preserve overrides from modules temporarily disabled by the author.
+                previous = ui.read()
+                for spec in meta['controls']:
+                    key = spec['id']
+                    if values[key] == spec['default']:
+                        previous.pop(key, None)
+                    else:
+                        previous[key] = values[key]
+                atomic_json(ui.PARAMS, previous)
+                status.update(busy=True, error=None)
+                return self.reply({'ok': True})
+            t = float(data['time'])
+            if not 0 <= t <= meta['duration']:
+                raise ValueError('无效时间')
+            t = min(t, max(0, meta['duration'] - 1 / meta['fps']))
+        image = worker.frame(data['version'], t, values)
+        return self.reply(image, 'image/jpeg')
+
     def do_POST(self):
         if not self.local() or self.headers.get('Content-Type') != 'application/json':
             return self.send_error(403)
-        if self.path not in ('/state', '/note', '/delete'):
+        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
             if not 0 < length <= 16384:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
+            if self.path in ('/frame', '/parameters'):
+                try:
+                    return self.control(data)
+                except ValueError as exc:
+                    return self.reply({'error': str(exc)})
             with lock:
                 if self.path == '/delete':
                     save('notes', [n for n in read_notes() if n['id'] != data['id']])

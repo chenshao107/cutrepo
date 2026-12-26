@@ -1,0 +1,133 @@
+#stage {
+  position: relative;
+}
+#still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #090a0d;
+  pointer-events: none;
+}
+#badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  border: 1px solid #99f6ce66;
+  border-radius: 6px;
+  background: #10241fe6;
+  color: var(--mint);
+  padding: 5px 10px;
+  font-size: 12px;
+  pointer-events: none;
+}
+#message {
+  font-size: 12px;
+  margin-bottom: 0;
+  max-height: 100px;
+  overflow: auto;
+}
+#inspector h2 {
+  margin: 0;
+}
+#defaults,
+.jump {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.jump {
+  border: none;
+  background: #253631;
+  color: var(--mint);
+  font-family: monospace;
+}
+.jump:hover {
+  background: #35554a;
+}
+.group {
+  border-top: 1px solid var(--line);
+  margin: 15px 0;
+  padding-top: 14px;
+}
+.group h3 {
+  color: #c3c7d2;
+}
+.field {
+  margin: 13px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-height: 24px;
+}
+.field span {
+  margin-right: auto;
+}
+.field input,
+.field select {
+  accent-color: var(--mint);
+  margin: 0;
+  cursor: pointer;
+}
+.field input[type="range"] {
+  width: 44%;
+  min-width: 70px;
+}
+.field input[type="color"] {
+  width: 35px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.field input[type="number"],
+.field select {
+  font: 13px system-ui;
+  background: #101216;
+  color: #eee;
+  border: 1px solid #3b404b;
+  border-radius: 5px;
+  padding: 5px 8px;
+  min-width: 82px;
+  max-width: 50%;
+}
+.field input[type="checkbox"] {
+  appearance: none;
+  width: 34px;
+  height: 19px;
+  border-radius: 12px;
+  background: #40424b;
+}
+.field input[type="checkbox"]:checked {
+  background: var(--mint);
+}
+.field input[type="checkbox"]:before {
+  content: "";
+  display: block;
+  background: #14171a;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  margin: 3px;
+  transition: transform 100ms;
+}
+.field input[type="checkbox"]:checked:before {
+  transform: translateX(15px);
+}
+.field output {
+  font: 13px monospace;
+  color: var(--mint);
+  min-width: 26px;
+  text-align: right;
+}
+@media (min-width: 921px) {
+  aside {
+    max-height: calc(100vh - 112px);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  main {
+    grid-template-columns: minmax(0, 1fr) 344px;
+  }
+}

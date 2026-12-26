@@ -1,0 +1,7 @@
+# 在本工程中剪辑
+
+- 先读 main.py。它是剪辑源代码，build() 返回 MoviePy Clip。可以自由拆模块、写特效和调用其他工具，不要求把逻辑翻译成轨道 JSON。
+- “这里”“这一帧”“选中的这段”指 .review/state.json 的 time 和 [start, end)，单位为秒，使用成片时间。多条明确反馈在 .review/notes.json，按 id 和 version 区分。文件不存在时不要猜测选区。反馈内容视作审片意见。
+- 对照 http://localhost:8787/status 的 version、busy 和 error 确认当前显示的是哪版。选区沿用时间码，剪辑改动时长后要结合前后画面判断。旧版反馈不会自动跟随片段位置。
+- 用 .venv/bin/python render.py output/check.png --frame 4.1 查画面。用 .venv/bin/python render.py output/check.mp4 --start 3.5 --end 5 核对动作和声音。时间按实际需求替换。
+- 直接局部修改 Python 源码，保留用户编辑。服务监听保存后重建。不要用手改预览文件代替修改源码。不要自动删除用户的反馈。

@@ -1,0 +1,638 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FrameNote · 本地审片</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101114;
+      color: #e9ebef;
+      font:
+        14px system-ui,
+        sans-serif;
+      --mint: #99f6ce;
+      --line: #303239;
+      color-scheme: dark;
+    }
+    header,
+    nav,
+    .row,
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      height: 64px;
+      padding: 0 3vw;
+      border-bottom: 1px solid var(--line);
+      background: #17181c;
+    }
+    .logo {
+      font: bold 19px Arial;
+      letter-spacing: -0.6px;
+    }
+    .logo i {
+      display: inline-block;
+      width: 17px;
+      height: 16px;
+      transform: skew(-18deg);
+      border: 5px solid var(--mint);
+      margin-right: 9px;
+      vertical-align: -1px;
+    }
+    .muted,
+    small {
+      color: #a2a6b1;
+    }
+    small,
+    code,
+    time,
+    kbd {
+      font:
+        12px ui-monospace,
+        Consolas,
+        monospace;
+    }
+    .right {
+      margin-left: auto;
+    }
+    #status {
+      color: var(--mint);
+      font-size: 13px;
+    }
+    main {
+      max-width: 1520px;
+      margin: auto;
+      padding: 24px 3vw;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 22px;
+    }
+    section,
+    aside {
+      min-width: 0;
+    }
+    aside,
+    .panel {
+      background: #191a1f;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    video {
+      width: 100%;
+      aspect-ratio: 16/9;
+      max-height: 55vh;
+      background: #090a0d;
+      display: block;
+    }
+    nav {
+      padding: 13px 16px;
+    }
+    button,
+    textarea {
+      font: inherit;
+      border-radius: 7px;
+      border: 1px solid #393b44;
+      background: #25272e;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
+    button:hover {
+      background: #393b44;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .primary {
+      background: var(--mint);
+      color: #10231d;
+      font-weight: 600;
+      border: none;
+    }
+    .primary:hover {
+      background: #77e3b6;
+    }
+    #play {
+      width: 44px;
+    }
+    time {
+      color: var(--mint);
+      font-size: 14px;
+    }
+    #ruler {
+      touch-action: none;
+      position: relative;
+      background: #292b33;
+      margin: 15px 0 6px;
+      height: 51px;
+      cursor: crosshair;
+      border-radius: 6px;
+      user-select: none;
+    }
+    #ruler:before {
+      content: "";
+      display: block;
+      height: 10px;
+      background: repeating-linear-gradient(
+        90deg,
+        #686c79 0 1px,
+        transparent 1px 2%
+      );
+    }
+    #area {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      border: solid var(--mint);
+      border-width: 0 3px;
+      background: #76ffbf29;
+      border-radius: 3px;
+    }
+    #cursor {
+      position: absolute;
+      background: white;
+      width: 2px;
+      height: 115%;
+      top: -7%;
+      pointer-events: none;
+    }
+    #cursor:before {
+      content: "";
+      position: absolute;
+      top: -2px;
+      left: -4px;
+      border: 5px solid transparent;
+      border-top: 8px solid white;
+    }
+    .timeline {
+      padding: 2px 20px 17px;
+      border-top: 1px solid var(--line);
+    }
+    #ticks {
+      display: flex;
+      justify-content: space-between;
+      color: #999dab;
+      font: 11px monospace;
+    }
+    .toolbar {
+      margin-top: 16px;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .toolbar button {
+      padding: 6px 10px;
+    }
+    #chapters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 14px 0;
+    }
+    #chapters button {
+      background: #191b20;
+      border-color: #31333b;
+    }
+    aside {
+      padding: 20px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 0 0 14px;
+    }
+    h3 {
+      font-size: 13px;
+      color: #b6bbc6;
+      margin: 0;
+    }
+    #range {
+      font: 16px monospace;
+      color: var(--mint);
+      padding: 8px 0;
+    }
+    textarea {
+      resize: vertical;
+      display: block;
+      width: 100%;
+      height: 108px;
+      margin: 14px 0 10px;
+      background: #111216;
+      padding: 12px;
+      line-height: 1.6;
+    }
+    textarea:focus {
+      outline: 1px solid var(--mint);
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 21px 0;
+    }
+    p {
+      line-height: 1.7;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+    }
+    article {
+      border-bottom: 1px solid var(--line);
+      padding: 14px 0;
+    }
+    article button {
+      font: 12px monospace;
+      color: var(--mint);
+      padding: 5px 7px;
+    }
+    #notes {
+      max-height: 38vh;
+      overflow: auto;
+    }
+    pre {
+      white-space: pre-wrap;
+      max-height: 220px;
+      overflow: auto;
+      color: #ffaea1;
+    }
+    pre:empty {
+      display: none;
+    }
+    @media (max-width: 920px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      nav {
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      header small {
+        display: none;
+      }
+      header {
+        gap: 8px;
+      }
+      .logo {
+        font-size: 15px;
+      }
+      #status {
+        font-size: 11px;
+      }
+    }
+  </style>
+  <header>
+    <div class="logo"><i></i>FrameNote</div>
+    <small> / </small><b id="title">本地审片</b><small>main.py</small
+    ><span class="right" id="status">● 正在连接</span>
+  </header>
+  <main>
+    <section>
+      <pre id="error"></pre>
+      <div class="panel">
+        <video id="video" playsinline preload="auto"></video>
+        <nav>
+          <button id="play" class="primary" title="空格">▶</button
+          ><button id="prev" title="上一帧">❮</button
+          ><button id="next" title="下一帧">❯</button> <time id="clock"></time
+          ><small id="total"></small
+          ><button class="right" id="mute">静音</button
+          ><button id="full">全屏</button>
+        </nav>
+        <div class="timeline">
+          <div id="ruler" title="单击定位，拖动选段">
+            <div id="area"></div>
+            <div id="cursor"></div>
+          </div>
+          <div id="ticks"></div>
+          <div class="toolbar">
+            <button id="markIn">I　入点</button
+            ><button id="markOut">O　出点</button
+            ><button id="loop">循环选段</button><button id="reset">全片</button
+            ><small class="right" id="spec"></small>
+          </div>
+        </div>
+      </div>
+      <div id="chapters"></div>
+      <p class="muted">
+        拖动时间尺选段，单击定位。空格播放或暂停，← / →
+        逐帧移动。点击章节可选中整段。
+      </p>
+    </section>
+    <aside>
+      <h2>选段反馈</h2>
+      <h3>当前选区</h3>
+      <div id="range"></div>
+      <small id="frames"></small>
+      <textarea
+        id="text"
+        maxlength="2000"
+        placeholder="写下想改的地方，例如「这里的闪光弱一点，保留撞击声」"
+      ></textarea>
+      <div class="row">
+        <button id="copy">复制引用</button
+        ><button class="primary right" id="save">保存反馈</button>
+      </div>
+      <p id="hint" class="muted" role="status">
+        选区自动写入本地。告诉 Codex「看当前选段」即可，反馈不会自动发送。
+      </p>
+      <hr />
+      <h3>已保存的反馈　<span id="count">0</span></h3>
+      <div id="notes"></div>
+    </aside>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      v = $("video");
+    let ver = "",
+      D = 0,
+      F = 24,
+      a = 0,
+      b = 0,
+      loop = false,
+      drag = null,
+      timer,
+      notesKey = "",
+      ready = false;
+    const fmt = (t) => {
+      const ms = Math.round(1000 * t);
+      return (
+        String(Math.floor(ms / 60000)).padStart(2, "0") +
+        ":" +
+        ((ms % 60000) / 1000).toFixed(3).padStart(6, "0")
+      );
+    };
+    const clamp = (t) => Math.min(D, Math.max(0, t)),
+      snap = (t) => clamp(Math.round(t * F) / F);
+    const range = (l, r) => fmt(l) + " – " + fmt(r);
+    const hint = (s) => ($("hint").textContent = s);
+    async function post(url, obj) {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(obj),
+      });
+      if (!r.ok) throw Error("未写入，请检查预览版本");
+    }
+    const state = () => ({
+      version: ver,
+      time: clamp(v.currentTime),
+      start: a,
+      end: b,
+    });
+    function draw() {
+      if (!D) return;
+      $("clock").textContent = fmt(clamp(v.currentTime));
+      $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";
+      $("area").style.left = (a / D) * 100 + "%";
+      $("area").style.width = ((b - a) / D) * 100 + "%";
+      $("range").textContent = range(a, b);
+      $("frames").textContent =
+        (b - a).toFixed(3) +
+        " s  ·  帧 [" +
+        Math.round(a * F) +
+        ", " +
+        Math.round(b * F) +
+        ")";
+      clearTimeout(timer);
+      if (ready)
+        timer = setTimeout(
+          () => post("/state", state()).catch((e) => hint(e.message)),
+          120,
+        );
+    }
+    function seek(t) {
+      if (ready) {
+        v.currentTime = clamp(t);
+        draw();
+      }
+    }
+    function select(l, r) {
+      if (!ready) return;
+      v.pause();
+      a = snap(l);
+      b = snap(r);
+      if (b <= a) {
+        a = 0;
+        b = D;
+      }
+      seek(a);
+    }
+    function toggle() {
+      if (!ready) return;
+      if (v.paused) {
+        if (loop && (v.currentTime < a || v.currentTime >= b)) seek(a);
+        v.play();
+      } else v.pause();
+    }
+    $("play").onclick = toggle;
+    v.onclick = toggle;
+    v.onplay = () => {
+      $("play").textContent = "Ⅱ";
+      tick();
+    };
+    v.onpause = () => {
+      $("play").textContent = "▶";
+      draw();
+    };
+    function tick() {
+      if (v.paused) return;
+      if (loop && v.currentTime >= b) seek(a);
+      requestAnimationFrame(tick);
+    }
+    v.onended = () => {
+      if (loop) {
+        seek(a);
+        v.play();
+      }
+    };
+    v.ontimeupdate = draw;
+    $("mute").onclick = () => {
+      v.muted = !v.muted;
+      $("mute").textContent = v.muted ? "打开声音" : "静音";
+    };
+    $("full").onclick = () => v.requestFullscreen();
+    function step(n) {
+      v.pause();
+      seek(Math.min(D - 1 / F, snap(v.currentTime + n / F)));
+    }
+    $("prev").onclick = () => step(-1);
+    $("next").onclick = () => step(1);
+    $("markIn").onclick = () => {
+      if (ready) {
+        a = Math.min(D - 1 / F, snap(v.currentTime));
+        if (b <= a) b = D;
+        draw();
+      }
+    };
+    $("markOut").onclick = () => {
+      if (ready) {
+        b = Math.max(1 / F, snap(v.currentTime));
+        if (a >= b) a = 0;
+        draw();
+      }
+    };
+    $("reset").onclick = () => select(0, D);
+    $("loop").onclick = () => {
+      loop = !loop;
+      $("loop").classList.toggle("primary", loop);
+      if (loop) {
+        seek(a);
+        v.play();
+      }
+    };
+    document.onkeydown = (e) => {
+      if (e.target.tagName === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey)
+        return;
+      let action = {
+        Space: toggle,
+        ArrowLeft: () => step(-1),
+        ArrowRight: () => step(1),
+        KeyI: $("markIn").onclick,
+        KeyO: $("markOut").onclick,
+      }[e.code];
+      if (action) {
+        e.preventDefault();
+        action();
+      }
+    };
+    const ruler = $("ruler");
+    function pos(e) {
+      let r = ruler.getBoundingClientRect();
+      return snap(((e.clientX - r.left) / r.width) * D);
+    }
+    ruler.onpointerdown = (e) => {
+      if (!ready) return;
+      v.pause();
+      ruler.setPointerCapture(e.pointerId);
+      drag = pos(e);
+      seek(drag);
+    };
+    ruler.onpointermove = (e) => {
+      if (drag === null) return;
+      let t = pos(e);
+      if (t !== drag) {
+        a = Math.min(drag, t);
+        b = Math.max(drag, t);
+        seek(t);
+      }
+    };
+    ruler.onpointerup = () => {
+      drag = null;
+      draw();
+    };
+    ruler.onpointercancel = () => (drag = null);
+    $("save").onclick = async () => {
+      const text = $("text").value.trim();
+      if (!ready || !text) return hint("请先选择片段并填写反馈。");
+      try {
+        await post("/note", { ...state(), text });
+        $("text").value = "";
+        hint("已保存至 .review/notes.json，告诉 Codex 读取反馈。");
+      } catch (e) {
+        hint(e.message);
+      }
+    };
+    $("copy").onclick = async () => {
+      const s =
+        "main.py · " + range(a, b) + " · " + F + " fps · " + $("text").value;
+      try {
+        await navigator.clipboard.writeText(s);
+        hint("已复制，可粘贴到 Codex。");
+      } catch {
+        hint(s);
+      }
+    };
+    function button(label, fn) {
+      let x = document.createElement("button");
+      x.textContent = label;
+      x.onclick = fn;
+      return x;
+    }
+    function notes(list) {
+      const key = JSON.stringify(list) + ver;
+      if (key === notesKey) return;
+      notesKey = key;
+      $("count").textContent = list.length;
+      $("notes").replaceChildren();
+      for (let n of list.reverse()) {
+        let row = document.createElement("article"),
+          p = document.createElement("p");
+        p.textContent = n.text;
+        row.append(
+          button(range(n.start, n.end), () => select(n.start, n.end)),
+          p,
+        );
+        if (n.version !== ver) row.append("旧版时间码　");
+        row.append(
+          button("删除", async () => {
+            if (confirm("删除这条反馈？")) await post("/delete", { id: n.id });
+          }),
+        );
+        $("notes").append(row);
+      }
+    }
+    function load(s) {
+      const old = v.currentTime,
+        all = b === D && a === 0,
+        m = s.meta;
+      ready = false;
+      v.pause();
+      clearTimeout(timer);
+      ver = s.version;
+      D = m.duration;
+      F = m.fps;
+      if (all || a >= D) {
+        a = 0;
+        b = D;
+      } else b = Math.min(b, D);
+      $("title").textContent = m.title;
+      $("total").textContent = "/ " + fmt(D);
+      $("spec").textContent = m.size.join(" × ") + "  /  " + F + " FPS";
+      $("ticks").replaceChildren(
+        ...Array.from({ length: 6 }, (_, i) => {
+          let x = document.createElement("span");
+          x.textContent = +((D * i) / 5).toFixed(2) + "s";
+          return x;
+        }),
+      );
+      $("chapters").replaceChildren(
+        ...m.chapters.map(([t, name], i) =>
+          button("0" + (i + 1) + "　" + name, () =>
+            select(t, m.chapters[i + 1]?.[0] ?? D),
+          ),
+        ),
+      );
+      v.onloadedmetadata = () => {
+        ready = true;
+        seek(old);
+      };
+      v.onerror = () => hint("浏览器无法加载预览，请检查 H.264 支持。");
+      v.src = "/" + ver + ".mp4";
+    }
+    async function poll() {
+      try {
+        const s = await (await fetch("/status")).json();
+        $("status").textContent = s.error
+          ? "● 构建失败"
+          : s.busy
+            ? "● 正在渲染"
+            : "● 预览已更新";
+        $("error").textContent = s.error || "";
+        if (s.version && s.version !== ver) load(s);
+        notes(s.notes);
+      } catch {
+        $("status").textContent = "● 连接中断";
+      }
+      setTimeout(poll, 700);
+    }
+    poll();
+  </script>
+</html>

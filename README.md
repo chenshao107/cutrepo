@@ -1,4 +1,4 @@
-# FrameNote · Python 视频工程实验
+# CutRepo · Python 视频工程实验
 
 用 Python 剪辑，用浏览器选段和审片。
 

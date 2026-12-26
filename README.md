@@ -1,6 +1,12 @@
 # FrameNote · Python 视频工程实验
 
-用 Python 剪辑，用浏览器选段和审片。在 VS Code 中打开本目录，运行 `./start.sh`，浏览器访问 http://localhost:8787 。已配好的 WSL 工作区可以直接启动。新克隆先在项目根目录运行以下命令。
+用 Python 剪辑，用浏览器选段和审片。
+
+目前只面向 Linux（含 WSL2），暂不适配原生 Windows。优先在本机跑通剪辑、预览和反馈，重点优化选段预览的等待时间和渲染性能。后续计划让同一套工程也能在租用的 Linux GPU 服务器上无界面渲染，通过浏览器远程审片。
+
+## 本地启动
+
+已配好的 WSL 工作区可直接运行 `./start.sh`，浏览器访问 http://localhost:8787 。首次克隆后，在项目根目录运行以下命令。
 
 ```bash
 python3 -m venv .venv

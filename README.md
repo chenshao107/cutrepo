@@ -47,6 +47,12 @@ cutrepo render output/final.mp4
 
 每个工程自己保存 `scene.json`、素材和 `.review/`。最近路径写在 `~/.local/share/cutrepo/recent.json`，设置 `XDG_DATA_HOME` 可更换数据目录。服务重启后按需加载工程。工程移动后，从新路径重新打开，再移除旧记录。旧版脚本将 `import ui` 改为 `from cutrepo import ui`，将 `Project` 和 `Timeline` 从 `cutrepo` 导入。旧工程目录里的引擎副本可以在确认迁移成功后归档。
 
+## 让 Agent 找素材
+
+可以直接给出素材链接，或描述需要的画面，例如「找一段闹钟摇晃的绿幕视频，放到第二句话旁边」。按 [素材获取指引](AGENTS.md#获取剪辑素材)，Agent 会先检查本机可用的浏览器和下载工具，尝试获取并核验素材。遇到需要你操作的验证或登录时，Agent 会说明卡在哪一步，提供页面或扫码入口，再接着处理。无需提前手动下载，也请勿在聊天里发送登录凭据。
+
+浏览器、Playwright、yt-dlp 和 BBDown 都是可选工具，具体可用性取决于 Agent 所在环境。使用 WSL 或远程服务器时，请在 Agent 能继续操作的会话里完成登录。
+
 ## 给 Agent 指定语音识别和时间对齐偏好
 
 默认推荐 **SenseVoiceSmall 转录全文 + 本地 Whisper Base 按需对齐**。录播在接口限制内优先一次转完。需要定位台词时，给本地模型提供候选音频和对应原文，得到词级时间估计。我们只验证过手动分块的短样本，剪辑点仍需核对。

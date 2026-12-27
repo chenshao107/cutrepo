@@ -104,6 +104,27 @@ export SILICONFLOW_KEY
 
 模型 ID 和上传限制见[语音转文本接口](https://docs.siliconflow.cn/docs/api/audio-transcriptions-post)，使用前核对[价格](https://www.siliconflow.cn/pricing)。密钥不要写进偏好文件。
 
+## 离线采集画面文字
+
+用 [tools/ocr.py](tools/ocr.py) 在本地按时间采样，用 RapidOCR 识别画面里的弹幕、字幕、比分或菜单。只写一个可搜索的 UTF-8 TSV 文件。视频帧在内存中处理，剪辑、预览和导出都不依赖 OCR。Linux 下可以在仓库根目录单独安装一次。
+
+```bash
+python3 -m venv workspace/.ocr
+workspace/.ocr/bin/python -m pip install -r tools/requirements-ocr.txt
+```
+
+例如只看原片第 120 到 150 秒，识别左上角为 (80, 620)、宽 600 高 200 像素的区域，每半秒采一次。
+
+```bash
+workspace/.ocr/bin/python tools/ocr.py 录播.mp4 workspace/analysis/弹幕.tsv \
+  --start 120 --end 150 --every 0.5 --crop 80 620 600 200
+cut -f1,2 workspace/analysis/弹幕.tsv | grep -E '琪琪|保险|销售'
+```
+
+默认识别整帧，时间范围为整段视频，采样间隔为 2 秒。默认合并同帧和相邻采样中完全相同的文字，消失后再出现会重新记录。加 `--all` 保留每次命中。输出路径须为新文件。
+
+每行含原片秒数、文字、识别分数和原片像素坐标 `x y width height`。采样区间为 `[start, end)`。每次取不早于目标时刻的第一帧，记录该帧的实际时间。它只能证明该次采样识别出了文字，无法精确推断文字何时出现或消失。短弹幕可能漏掉，先跑一小段，按需求调整间隔和区域。不同画幅建议分段选区。需要引用原话时回看命中的原帧。只想浏览高分结果时，可以用 `awk -F '\t' 'NR>1 && $3>=0.95 {print $1,$2}' workspace/analysis/弹幕.tsv`。
+
 ## 先试一次调参
 
 1. 等预览生成，在左侧「全部」中选择「撞击效果」。如果已经停在撞击区间，点右侧「定位 4.04s」即可跳到撞击后一帧。

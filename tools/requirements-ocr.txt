@@ -1,0 +1,2 @@
+av>=12
+rapidocr-onnxruntime>=1.4.4,<2

@@ -24,6 +24,20 @@ class RenderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ui.validate_all([spec], {'wrong': 10})
 
+    def test_object_ranges(self):
+        for span in (dict(start=-1), dict(start=2, end=2), dict(start=1, at=0),
+                     dict(end=5, at=5), dict(end=float('nan'))):
+            with self.assertRaises(ValueError):
+                with ui.object('invalid', 'Invalid', **span):
+                    pass
+        with ui.object('test', 'Scope', start=1, at=1):
+            with self.assertRaises(ValueError):
+                with ui.object('nested', 'Nested'):
+                    pass
+        with self.assertRaises(ValueError):
+            with ui.object('test', 'Duplicate'):
+                pass
+
     def test_shared_parameter(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

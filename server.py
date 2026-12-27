@@ -197,6 +197,11 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError
                     record = dict(version=data['version'], time=t, start=a, end=b,
                                   fps=meta['fps'], entry='main.py')
+                    selected = data.get('object')
+                    if selected is not None:
+                        if selected not in [spec['object']['id'] for spec in meta['controls']]:
+                            return self.send_error(400)
+                        record['object'] = selected
                     if self.path == '/note':
                         text = data['text'].strip()
                         if not text or len(text)>2000:

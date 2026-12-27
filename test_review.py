@@ -18,7 +18,42 @@ def check(root, browser):
     page.wait_for_function('video.readyState >= 2')
     page.on("pageerror", lambda error: print("Browser error", error))
     assert page.locator('.field').count() == 7
-    page.locator('.jump').first.click()
+    assert page.locator('.field:visible').count() == 0
+    assert page.locator('.object:visible').count() == 3
+    page.click('[data-mode="frame"]')
+    assert page.locator('#empty').is_visible()
+    page.get_by_text('04　定格', exact=True).click()
+    assert page.locator('.object:visible').count() == 2
+    page.click('[data-object="freeze"]')
+    assert page.locator('.field:visible').count() == 1
+    page.fill('[data-key="freeze.gray"]', '22')
+    page.click('[data-object="replay"]')
+    assert page.locator('[data-key="replay.sound"]').is_visible()
+    assert not page.locator('[data-key="freeze.gray"]').is_visible()
+    page.click('#pin')
+    page.get_by_text('02　撞击', exact=True).click()
+    assert page.locator('.object:visible').count() == 1
+    assert page.locator('[data-key="replay.sound"]').is_visible()
+    page.click('#pin')
+    assert not page.locator('#inspector').is_visible()
+    page.click('[data-mode="range"]')
+    assert page.locator('.object:visible').count() == 1
+    page.click('[data-mode="all"]')
+    page.click('[data-object="hit"]')
+    assert page.locator('.field:visible').count() == 5
+    page.fill('[data-key="hit.power"]', '20')
+    page.click('#defaults')
+    page.click('[data-object="freeze"]')
+    assert page.locator('[data-key="freeze.gray"]').input_value() == '22'
+    page.click('#discard')
+    page.click('#close-object')
+    assert not page.locator('#inspector').is_visible()
+    page.click('[data-object="hit"]')
+    page.click('#locate')
+    page.wait_for_timeout(300)
+    assert json.loads((root/'.review/state.json').read_text())['object'] == 'hit'
+    print('PASS object filters, pinning, local reset and drafts')
+
     page.wait_for_function("video.currentTime > 4")
     power = page.locator('[data-key="hit.power"]')
     power.fill('85')
@@ -57,23 +92,28 @@ def check(root, browser):
     assert json.loads((root / 'parameters.json').read_text()) == {'hit.power':85}
     page.reload()
     page.wait_for_function('video.readyState >= 2')
+    assert not page.locator('#inspector').is_visible()
+    page.click('[data-object="hit"]')
     assert power.input_value() == '85'
     page.click('#defaults')
     assert power.input_value() == '60'
     page.click('#discard')
     assert power.input_value() == '85'
     print('PASS controls and persistence')
+    page.locator('#ruler').scroll_into_view_if_needed()
     box = page.locator('#ruler').bounding_box()
     page.mouse.move(box['x'] + box['width'] * .4, box['y'] + 12)
     page.mouse.down()
     page.mouse.move(box['x'] + box['width'] * .55, box['y'] + 12, steps=12)
     page.mouse.up()
+    page.wait_for_timeout(350)
     page.fill('#text', '撞击时的闪光弱一点')
     page.click('#save')
     page.wait_for_selector('article')
+    assert json.loads((root/'.review/notes.json').read_text())[0]['object'] == 'hit'
     state = root / '.review/state.json'
     old = json.loads(state.read_text())
-    assert 3.5 < old['start'] < 3.7 and 4.85 < old['end'] < 5.05
+    assert 3.5 < old['start'] < 3.7 and 4.85 < old['end'] < 5.05, (old, box)
     src = root / 'main.py'
     before = src.read_text()
     src.write_text('raise RuntimeError("test failure")')

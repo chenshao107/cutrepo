@@ -1,5 +1,5 @@
 // The browser only knows the control descriptions and opaque project IDs.
-function setupControls({ video, seek, current, fps }) {
+function setupControls({ video, seek, current, fps, changed }) {
   const el = (id) => document.getElementById(id);
   const still = el("still"),
     badge = el("badge"),
@@ -22,6 +22,13 @@ function setupControls({ video, seek, current, fps }) {
     el("defaults").disabled = saving;
     panel.inert = saving;
     el("full").disabled = dirty;
+    el("commit").hidden = !dirty;
+    for (const obj of objects.values()) {
+      obj.row.classList.toggle(
+        "modified",
+        specs.some((s) => s.object.id === obj.id && values[s.id] !== s.value),
+      );
+    }
   }
 
   function clearFrame() {
@@ -61,7 +68,7 @@ function setupControls({ video, seek, current, fps }) {
           still.src = url;
           still.hidden = badge.hidden = false;
           if (old) URL.revokeObjectURL(old);
-          message("当前帧已更新。应用后保存参数并重新生成带声音的预览。");
+          message("当前帧已更新。应用后保存所有改动并重新生成带声音的预览。");
         } catch (err) {
           if (generation === seq && !pending) {
             clearFrame();
@@ -135,55 +142,176 @@ function setupControls({ video, seek, current, fps }) {
     parent.append(row);
   }
 
+  const objects = new Map();
+  let selected = null,
+    pinned = false,
+    mode = "all",
+    duration;
+  const inspector = el("inspector");
+
+  function active(obj, t) {
+    return obj.start <= t && t < (obj.end ?? duration);
+  }
+
+  function filter() {
+    const { time, start, end } = current();
+    // At the end of playback the video still displays its last frame.
+    const t = Math.min(time, Math.max(0, duration - 1 / fps()));
+    let count = 0;
+    for (const obj of objects.values()) {
+      const here = active(obj, t);
+      const visible =
+        mode === "all" ||
+        (mode === "frame"
+          ? here
+          : obj.start < end && (obj.end ?? duration) > start);
+      if (visible) count++;
+      if (obj.row.hidden === visible) obj.row.hidden = !visible;
+      if (obj.row.classList.contains("active") !== here)
+        obj.row.classList.toggle("active", here);
+    }
+    if (el("empty").hidden !== !!count) el("empty").hidden = !!count;
+    const summary = count + " / " + objects.size;
+    if (el("object-count").textContent !== summary)
+      el("object-count").textContent = summary;
+    if (selected && !pinned && objects.get(selected).row.hidden) show(null);
+  }
+
+  function jump(obj) {
+    video.pause();
+    const t = obj.at ?? obj.start;
+    seek(Math.max(obj.start, Math.round(t * fps()) / fps()));
+  }
+
+  function show(id) {
+    selected = id;
+    if (!id) pinned = false;
+    const obj = objects.get(id);
+    el("no-selection").hidden = !!obj;
+    inspector.hidden = !obj;
+    el("pin").hidden = !obj;
+    el("pin").textContent = pinned ? "已锁定" : "锁定";
+    el("pin").setAttribute("aria-pressed", pinned);
+    for (const item of objects.values()) {
+      item.row.setAttribute("aria-pressed", item.id === id);
+      item.body.hidden = item.id !== id;
+    }
+    if (obj) {
+      el("object-title").textContent = obj.name;
+      el("locate").textContent =
+        "定位  " + (obj.at ?? obj.start).toFixed(2) + "s  ↗";
+      el("locate").onclick = () => jump(obj);
+    }
+    buttons();
+  }
+
+  function addObject(info) {
+    const row = document.createElement("button");
+    row.className = "object";
+    row.dataset.object = info.id;
+    const title = document.createElement("span");
+    title.textContent = info.name;
+    const span = document.createElement("small");
+    span.textContent =
+      info.start === 0 && info.end == null
+        ? "全片"
+        : info.start.toFixed(2) +
+          " – " +
+          (info.end ?? duration).toFixed(2) +
+          " s";
+    row.append(title, span);
+    const body = document.createElement("div");
+    const obj = { ...info, row, body };
+    row.onclick = () => {
+      video.pause();
+      pinned = false;
+      show(info.id);
+      if (!active(obj, current().time)) jump(obj);
+      changed();
+    };
+    el("objects").append(row);
+    panel.append(body);
+    objects.set(obj.id, obj);
+    return obj;
+  }
+
+  for (const tab of el("filters").children) {
+    tab.onclick = () => {
+      mode = tab.dataset.mode;
+      for (const item of el("filters").children)
+        item.setAttribute("aria-pressed", item === tab);
+      changed();
+    };
+  }
+  el("pin").onclick = () => {
+    pinned = !pinned;
+    show(selected);
+    changed();
+  };
+  el("close-object").onclick = () => {
+    show(null);
+    changed();
+  };
+
   function restore(key) {
     for (const spec of specs) {
+      if (key === "default" && spec.object.id !== selected) continue;
       values[spec.id] = spec[key];
       fields.get(spec.id)();
     }
     preview();
   }
 
-  function load(list) {
+  function addGroup(obj, spec) {
+    const group = document.createElement("details");
+    group.open = true;
+    group.className = "group";
+    const heading = document.createElement("summary");
+    heading.textContent = spec.group;
+    group.append(heading);
+    if (spec.at != null) {
+      const locate = document.createElement("button");
+      locate.className = "jump";
+      locate.textContent = "定位 " + spec.at.toFixed(2) + "s ↗";
+      locate.onclick = () => jump({ start: 0, at: spec.at });
+      group.append(locate);
+    }
+    obj.body.append(group);
+    return group;
+  }
+
+  function load(list, length) {
     const stale = dirty && !saving;
     clearFrame();
+    duration = length;
     specs = list;
     saving = dirty = false;
-    el("inspector").hidden = !list.length;
+    el("tools").hidden = el("hierarchy").hidden = !list.length;
     values = Object.fromEntries(list.map((s) => [s.id, s.value]));
     panel.replaceChildren();
+    el("objects").replaceChildren();
     fields.clear();
-    let group;
+    objects.clear();
     for (const spec of specs) {
-      if (!group || group.dataset.group !== spec.group) {
-        group = document.createElement("div");
-        group.dataset.group = spec.group;
-        group.className = "group";
-        const title = document.createElement("div");
-        title.className = "row";
-        const heading = document.createElement("h3");
-        heading.textContent = spec.group;
-        title.append(heading);
-        if (spec.at != null) {
-          const jump = document.createElement("button");
-          jump.className = "jump right";
-          jump.textContent = "定位  " + Number(spec.at).toFixed(2) + "s  ↗";
-          jump.onclick = () => {
-            video.pause();
-            seek(Math.round(spec.at * fps()) / fps());
-          };
-          title.append(jump);
-        }
-        group.append(title);
-        panel.append(group);
+      spec.object ??= {
+        id: "__global__",
+        name: "全局参数",
+        start: 0,
+        end: null,
+      };
+      const obj = objects.get(spec.object.id) || addObject(spec.object);
+      if (obj.lastGroup !== spec.group || obj.lastAt !== spec.at) {
+        obj.lastGroup = spec.group;
+        obj.lastAt = spec.at;
+        obj.target =
+          spec.group === "参数" && spec.at == null
+            ? obj.body
+            : addGroup(obj, spec);
       }
-      field(spec, group);
+      field(spec, obj.target);
     }
-    buttons();
-    message(
-      stale
-        ? "工程已更改，已清除未应用的试调。"
-        : "先点「定位」查看效果。拖动可试调，应用后写入工程。",
-    );
+    show(objects.has(selected) ? selected : null);
+    message(stale ? "工程已更改，已清除未应用的试调。" : "");
   }
 
   el("defaults").onclick = () => restore("default");
@@ -209,6 +337,8 @@ function setupControls({ video, seek, current, fps }) {
   };
   return {
     load,
+    filter,
+    selected: () => selected,
     seek: paint,
     canPlay() {
       if (dirty) message("请先应用或撤销试调，再播放视频。");

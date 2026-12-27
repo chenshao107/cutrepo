@@ -8,6 +8,9 @@ import re
 PARAMS = Path(__file__).with_name('parameters.json')
 _controls = {}
 _group = ('参数', None)
+_default_object = dict(id='__global__', name='全局参数', start=0, end=None, at=None)
+_current_object = _default_object
+_object_ids = {_default_object['id']}
 
 
 def read():
@@ -50,7 +53,7 @@ class Control:
         if _values is None:
             _values = read()
         self.spec = dict(kind=kind, id=key, label=label, default=default,
-                         group=_group[0], at=_group[1], **kwargs)
+                         group=_group[0], at=_group[1], object=_current_object, **kwargs)
         validate(self.spec, default)
         self.value = validate(self.spec, _values.get(key, default))
         _controls[key] = self
@@ -63,6 +66,31 @@ def describe():
 def update(values):
     for key, value in validate_all(describe(), values).items():
         _controls[key].value = value
+
+
+@contextmanager
+def object(id, name, *, start=0, end=None, at=None):
+    """Group controls for inspection, without changing the clip or its timing."""
+    global _current_object
+    if _current_object is not _default_object:
+        raise ValueError('对象不可嵌套，请在对象内使用 ui.group')
+    if not isinstance(id, str) or not id.strip() or id in _object_ids:
+        raise ValueError(f'无效或重复对象 ID: {id}')
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError('对象名称不能为空')
+    for t in (start, end, at):
+        if t is not None and (type(t) not in (int, float) or not math.isfinite(t)):
+            raise ValueError(f'{id} 时间必须为有限秒数')
+    if start is None or start < 0 or (end is not None and end <= start):
+        raise ValueError(f'{id} 对象时间范围无效')
+    if at is not None and (at < start or (end is not None and at >= end)):
+        raise ValueError(f'{id} 定位点必须位于对象范围内')
+    _object_ids.add(id)
+    _current_object = dict(id=id, name=name, start=start, end=end, at=at)
+    try:
+        yield
+    finally:
+        _current_object = _default_object
 
 
 @contextmanager

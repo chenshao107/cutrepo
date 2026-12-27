@@ -12,15 +12,19 @@ ASSETS = Path(__file__).parent / "assets"
 TITLE = "月球迫降"
 CHAPTERS = [(0, "进场"), (4, "撞击"), (5.5, "放大回放"), (7, "定格")]
 
-with ui.group("撞击效果", at=4 + 1/24):
+with ui.object("hit", "撞击效果", start=4, end=5.5, at=4 + 1/24):
     impact = ui.slider("hit.power", "冲击力", default=60, min=0, max=100)
-    glow = ui.color("hit.color", "闪光颜色", "#ffa858")
-    duration = ui.number("hit.duration", "持续时间 (秒)", default=.4, min=.1, max=1.5, step=.05)
-    decay = ui.select("hit.decay", "衰减方式", ["快速", "线性", "余晖"], "快速")
-    shake = ui.toggle("hit.shake", "镜头震动")
+    with ui.group("闪光"):
+        glow = ui.color("hit.color", "闪光颜色", "#ffa858")
+        duration = ui.number("hit.duration", "持续时间 (秒)", default=.4, min=.1, max=1.5, step=.05)
+        decay = ui.select("hit.decay", "衰减方式", ["快速", "线性", "余晖"], "快速")
+    with ui.group("镜头"):
+        shake = ui.toggle("hit.shake", "镜头震动")
 
-with ui.group("回放与定格", at=7.25):
+with ui.object("freeze", "定格画面", start=7, end=9, at=7.25):
     gray = ui.slider("freeze.gray", "褪色程度", default=70, min=0, max=100)
+
+with ui.object("replay", "回放音效", start=7, end=8):
     echo = ui.toggle("replay.sound", "重播撞击声")
 
 

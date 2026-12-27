@@ -131,3 +131,150 @@
     grid-template-columns: minmax(0, 1fr) 344px;
   }
 }
+[hidden] {
+  display: none !important;
+}
+#hierarchy {
+  align-self: start;
+  padding: 16px;
+  min-width: 0;
+}
+#hierarchy h2 {
+  margin: 0;
+  font-size: 15px;
+}
+#filters {
+  display: flex;
+  gap: 2px;
+  border-radius: 7px;
+  background: #101114;
+  padding: 3px;
+  margin: 16px 0;
+}
+#filters button {
+  flex: 1 0 auto;
+  padding: 7px 4px;
+  border: none;
+  font-size: 12px;
+  color: #adb2bd;
+  background: none;
+}
+#filters [aria-pressed="true"] {
+  background: #30343d;
+  color: white;
+}
+#filters button:hover {
+  color: var(--mint);
+}
+#objects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.object {
+  text-align: left;
+  background: transparent;
+  padding: 12px 10px 12px 26px;
+  position: relative;
+  border: 1px solid transparent;
+}
+.object span {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  margin-bottom: 5px;
+}
+.object::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 19px;
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: #676b7a;
+}
+.object.active::before {
+  background: var(--mint);
+}
+.object.modified span::after {
+  content: " •";
+  color: #ffbf78;
+}
+.object[aria-pressed="true"],
+#pin[aria-pressed="true"] {
+  background: #20352f;
+  border-color: #477665;
+  color: var(--mint);
+}
+#pin {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+#inspector > .row {
+  margin: 12px 0;
+}
+#close-object {
+  font-size: 20px;
+  line-height: 1;
+  background: none;
+  border: none;
+  padding: 3px 6px;
+  color: #adb2bd;
+}
+#close-object:hover {
+  color: white;
+}
+#inspector summary {
+  color: #adb2bd;
+  font-size: 13px;
+  cursor: pointer;
+}
+#inspector details .jump {
+  margin-top: 10px;
+}
+#groups {
+  margin: 16px 0;
+}
+#groups .group {
+  margin: 13px 0;
+  padding-top: 12px;
+}
+#commit {
+  margin-top: 16px;
+}
+#message:empty {
+  display: none;
+}
+aside {
+  align-self: start;
+}
+@media (min-width: 1150px) {
+  main:has(#hierarchy:not([hidden])) {
+    grid-template-columns: 220px minmax(0, 1fr) 320px;
+    gap: 16px;
+    padding: 20px 2vw;
+    max-width: 1800px;
+  }
+  main:has(#hierarchy:not([hidden])) nav {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 1149px) {
+  #hierarchy {
+    grid-column: 1/-1;
+  }
+  #filters {
+    margin: 8px 0;
+    max-width: 300px;
+  }
+  #objects {
+    flex-direction: row;
+    overflow: auto;
+  }
+  .object {
+    min-width: 166px;
+  }
+}

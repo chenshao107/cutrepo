@@ -295,6 +295,21 @@
     ><span class="right" id="status">● 正在连接</span>
   </header>
   <main>
+    <div id="hierarchy" class="panel" hidden>
+      <div class="row">
+        <h2>工程对象</h2>
+        <small id="object-count" class="right"></small>
+      </div>
+      <div id="filters" role="group" aria-label="对象范围">
+        <button data-mode="frame">当前画面</button>
+        <button data-mode="range">选段</button>
+        <button data-mode="all" aria-pressed="true">全部</button>
+      </div>
+      <div id="objects"></div>
+      <p id="empty" class="muted" hidden>
+        此处没有可调对象。切换到「全部」查看其他时间段。
+      </p>
+    </div>
     <section>
       <pre id="error"></pre>
       <div class="panel">
@@ -332,16 +347,33 @@
       </p>
     </section>
     <aside>
-      <div id="inspector" hidden>
+      <div id="tools" hidden>
         <div class="row">
-          <h2>调节参数</h2>
-          <button id="defaults" class="right">恢复默认</button>
+          <small>INSPECTOR</small>
+          <button id="pin" class="right" aria-pressed="false" hidden>
+            锁定
+          </button>
         </div>
-        <div id="groups"></div>
-        <div class="row">
-          <button id="discard" disabled>撤销试调</button>
+        <div id="inspector" hidden>
+          <div class="row">
+            <h2 id="object-title"></h2>
+            <button id="close-object" class="right" aria-label="取消选择">
+              ×
+            </button>
+          </div>
+          <div class="row">
+            <button class="jump" id="locate"></button>
+            <button id="defaults" class="right">恢复本对象默认值</button>
+          </div>
+          <div id="groups"></div>
+        </div>
+        <p id="no-selection" class="muted">
+          选择一个工程对象，查看和调整它的参数。
+        </p>
+        <div id="commit" class="row" hidden>
+          <button id="discard" disabled>撤销全部试调</button>
           <button id="apply" class="primary right" disabled>
-            应用并更新视频
+            应用全部改动
           </button>
         </div>
         <p class="muted" id="message" role="status"></p>
@@ -407,15 +439,18 @@
       time: clamp(v.currentTime),
       start: a,
       end: b,
+      object: controls.selected(),
     });
     const controls = setupControls({
       video: v,
       seek,
       current: state,
       fps: () => F,
+      changed: draw,
     });
     function draw() {
       if (!D) return;
+      if (ready) controls.filter();
       $("clock").textContent = fmt(clamp(v.currentTime));
       $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";
       $("area").style.left = (a / D) * 100 + "%";
@@ -473,6 +508,7 @@
     };
     function tick() {
       if (v.paused) return;
+      controls.filter();
       if (loop && v.currentTime >= b) seek(a);
       requestAnimationFrame(tick);
     }
@@ -577,7 +613,13 @@
     };
     $("copy").onclick = async () => {
       const s =
-        "main.py · " + range(a, b) + " · " + F + " fps · " + $("text").value;
+        "main.py · " +
+        (controls.selected() ? controls.selected() + " · " : "") +
+        range(a, b) +
+        " · " +
+        F +
+        " fps · " +
+        $("text").value;
       try {
         await navigator.clipboard.writeText(s);
         hint("已复制，可粘贴到 Codex。");
@@ -605,6 +647,11 @@
           button(range(n.start, n.end), () => select(n.start, n.end)),
           p,
         );
+        if (n.object) {
+          const tag = document.createElement("small");
+          tag.textContent = "对象 · " + n.object + "　";
+          row.append(tag);
+        }
         if (n.version !== ver) row.append("旧版时间码　");
         row.append(
           button("删除", async () => {
@@ -622,13 +669,13 @@
       v.pause();
       clearTimeout(timer);
       ver = s.version;
-      controls.load(m.controls || []);
       D = m.duration;
       F = m.fps;
       if (all || a >= D) {
         a = 0;
         b = D;
       } else b = Math.min(b, D);
+      controls.load(m.controls || [], D);
       $("title").textContent = m.title;
       $("total").textContent = "/ " + fmt(D);
       $("spec").textContent = m.size.join(" × ") + "  /  " + F + " FPS";

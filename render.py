@@ -33,6 +33,7 @@ def render():
     if args.interactive:
         stack.assets(dest)
     else:
+        stack.include_imports()
         clip = stack.apply(clip, layers.read()[0])
     if args.frame is not None:
         if not 0 <= args.frame < clip.duration:

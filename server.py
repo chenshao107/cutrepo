@@ -1,5 +1,7 @@
 """Loopback-only development server for trusted local Python projects."""
+import base64
 import json
+from PIL import Image
 import os
 from pathlib import Path
 import re
@@ -83,6 +85,11 @@ def atomic_json(path, value):
     temp.replace(path)
 
 
+def project_meta():
+    meta = status['meta']
+    return dict(meta, layers=meta['layers'] + layers.imported())
+
+
 def layer_data(meta):
     changes, revision = layers.read()
     values = {item['id']: layers.resolve(item['defaults'], changes.get(item['id'], {}))
@@ -121,10 +128,15 @@ class Handler(BaseHTTPRequestHandler):
                 data = dict(status, notes=read_notes())
                 if 'meta' in status:
                     try:
-                        data.update(layer_data(status['meta']))
+                        data['meta'] = project_meta()
+                        data.update(layer_data(data['meta']))
                     except (ValueError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)
             return self.reply(data)
+        if re.fullmatch(r'/stickers/png_[0-9a-f]{32}[.]png', self.path):
+            path = layers.STICKERS / self.path.split('/')[-1]
+            if path.is_file():
+                return self.reply(path.read_bytes(), 'image/png')
         if re.fullmatch(r'/[0-9]+[.][0-9]+[.]png', self.path):
             path = CACHE / self.path[1:]
             if path.is_file():
@@ -193,22 +205,39 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.local() or self.headers.get('Content-Type') != 'application/json':
             return self.send_error(403)
-        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame', '/timeline', '/layers'):
+        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame', '/timeline', '/layers', '/stickers'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
-            if not 0 < length <= (1048576 if self.path == "/layers" else 16384):
+            limit = {'/layers': 1048576, '/stickers': 12*1024**2}.get(self.path, 16384)
+            if not 0 < length <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
-            if self.path == '/layers':
+            if self.path in ('/layers', '/stickers'):
                 with lock:
                     if (status['busy'] or not status.get('version') or status.get('error')
                             or data['version'] != status['version']):
                         return self.send_error(409)
-                    meta = status['meta']
+                    meta = project_meta()
                     changes, revision = layers.read()
                     if data['revision'] != revision:
                         return self.send_error(409)
+                    if self.path == '/stickers':
+                        entries = layers.imported()
+                        if 'remove' in data:
+                            key = data['remove']
+                            if key not in {item['id'] for item in entries}:
+                                return self.send_error(400)
+                            entries = [item for item in entries if item['id'] != key]
+                            key = None
+                        else:
+                            image = base64.b64decode(data['image'], validate=True)
+                            item = layers.import_png(image, data['name'], data['anchor'],
+                                                     data['start'], meta)
+                            entries.append(item)
+                            key = item['id']
+                        atomic_json(layers.CATALOG, entries)
+                        return self.reply({'selected': key})
                     values = data['values']
                     known = {item['id']: item['defaults'] for item in meta['layers']}
                     if not isinstance(values, dict) or not values or not values.keys() <= known.keys():
@@ -248,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if data['version'] != status.get('version'):
                         return self.send_error(409)
-                    meta = status['meta']
+                    meta = project_meta()
                     t,a,b = (float(data[k]) for k in ('time','start','end'))
                     if not (0 <= t <= meta['duration'] and 0 <= a < b <= meta['duration']):
                         raise ValueError
@@ -272,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
                         save('notes', read_notes() + [record])
                     else:
                         save('state', record)
-        except (KeyError, TypeError, ValueError, AttributeError):
+        except (KeyError, TypeError, ValueError, AttributeError, OSError, Image.DecompressionBombError):
             return self.send_error(400)
         self.reply({'ok': True})
 

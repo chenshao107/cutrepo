@@ -2,11 +2,16 @@
 import hashlib
 import json
 import math
+import re
+import uuid
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
 
 FILE = Path(__file__).with_name("layers.json")
+STICKERS = FILE.with_name("stickers")
+CATALOG = STICKERS / "index.json"
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
 FIELDS = {"x", "y", "scale", "rotation", "opacity", "visible", "locked", "z", "start", "end"}
 OFFSETS = {"x", "y", "rotation"}
@@ -17,7 +22,8 @@ def read(path=FILE):
     changes = json.loads(raw)
     if not isinstance(changes, dict):
         raise ValueError("layers.json 必须是按图层 ID 索引的对象")
-    return changes, hashlib.sha256(raw).hexdigest()
+    catalog = CATALOG.read_bytes() if CATALOG.exists() else b'[]'
+    return changes, hashlib.sha256(raw + b'\0' + catalog).hexdigest()
 
 
 def validate(values):
@@ -92,11 +98,61 @@ class Layer:
                     index=index, width=self.image.width, height=self.image.height)
 
 
+def imported():
+    if not CATALOG.exists():
+        return []
+    entries = json.loads(CATALOG.read_text())
+    if not isinstance(entries, list):
+        raise ValueError("图层清单需要列表")
+    for item in entries:
+        if not re.fullmatch(r"png_[0-9a-f]{32}", item["id"]):
+            raise ValueError("导入图层 ID 无效")
+        if not (STICKERS / (item["id"] + ".png")).is_file():
+            raise ValueError("缺少图层图片 " + item["id"])
+        validate(item["defaults"])
+    return entries
+
+
+def import_png(raw, name, anchor, start, meta):
+    from timeline import Timeline
+    edit = Timeline(**meta["timeline"])
+    if anchor not in ("source", "output") or not isinstance(name, str):
+        raise ValueError("无效图片属性")
+    limit = edit.frames if anchor == "source" else edit.length
+    if type(start) is not int or not 0 <= start < limit:
+        raise ValueError("入帧超出范围")
+    # Decode and re-encode; never use the supplied filename as a path.
+    with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+        if image.width*image.height > 16000000 or image.is_animated:
+            raise ValueError("请使用 1600 万像素以内的静态 PNG")
+        rgba = image.convert("RGBA")
+    w,h = meta["canvas"]
+    scale = min(1, w*.3/rgba.width, h*.3/rgba.height)
+    key = "png_" + uuid.uuid4().hex
+    z = max((item["defaults"]["z"] for item in meta["layers"]), default=0) + 1
+    defaults = validate(dict(x=w/2, y=h/2, rotation=0, scale=scale, z=z,
+                             visible=True, locked=False, opacity=1, start=start,
+                             end=min(limit, start+max(1, round(3*edit.fps)))))
+    STICKERS.mkdir(exist_ok=True)
+    rgba.save(STICKERS / (key + ".png"))
+    return dict(id=key, name=name.strip()[:64] or "贴图", anchor=anchor, imported=True,
+                width=rgba.width, height=rgba.height, defaults=defaults)
+
+
 class Stack:
     def __init__(self, layers, edit, size):
         self.edit = edit
-        self.items = layers
+        self.items = list(layers)
         self.meta = [layer.prepare(edit, size, i) for i, layer in enumerate(layers)]
+
+    def include_imports(self):
+        for item in imported():
+            layer = Layer(item["id"], item["name"], STICKERS / (item["id"] + ".png"),
+                          anchor=item["anchor"])
+            with Image.open(layer.source) as image:
+                layer.image = image.convert("RGBA")
+            self.items.append(layer)
+            self.meta.append(item)
 
     def assets(self, dest):
         for i, layer in enumerate(self.items):

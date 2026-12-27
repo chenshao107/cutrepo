@@ -338,6 +338,15 @@
             <div id="cursor"></div>
           </div>
           <div id="ticks"></div>
+          <div class="row import-row">
+            <button id="add-png" disabled title="从播放头开始放置 3 秒。也可以拖入预览画面">＋ 添加 PNG</button>
+            <input id="png-file" type="file" accept="image/png" hidden />
+            <select id="png-anchor" aria-label="新贴图时间依据">
+              <option value="source">跟随原片</option>
+              <option value="output">固定成片</option>
+            </select>
+            <small id="png-message" role="status"></small>
+          </div>
           <div id="layer-tracks" hidden>
             <div id="lanes"></div>
             <div class="row layer-bar">
@@ -433,6 +442,7 @@
             </div>
             <div class="row layer-bar">
               <button id="layer-reset">恢复脚本默认值</button>
+              <button id="remove-png" hidden>移除贴图</button>
             </div>
           </fieldset>
         </div>
@@ -815,7 +825,14 @@
             ? "● 正在渲染"
             : "● 预览已更新";
         $("error").textContent = s.error || "";
-        if (s.version && s.version !== ver && !s.layerError) load(s);
+        if (s.version && s.version !== ver && !s.layerError) {
+          if (layers.dirty()) {
+            $("status").textContent = "工程有新版，请先处理图层草稿";
+            layers.stale();
+            return setTimeout(poll, 700);
+          }
+          load(s);
+        }
         layers.status(s);
         controls.status(s);
         cuts.status(s);

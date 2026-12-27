@@ -143,6 +143,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
   }
 
   function panel() {
+    $("add-png").disabled = !version || blocked || dirty();
+    $("png-anchor").disabled = $("add-png").disabled;
     const item = selected();
     $("layer-inspector").hidden = !item;
     $("no-selection").hidden = !!item || !!controls.selected();
@@ -156,6 +158,11 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (!item) return;
     const v = values[item.id];
     $("layer-title").textContent = item.name;
+    $("layer-reset").textContent = item.imported
+      ? "恢复导入设置"
+      : "恢复脚本默认值";
+    $("remove-png").hidden = !item.imported;
+    $("remove-png").disabled = dirty();
     $("layer-anchor").textContent =
       (item.anchor === "source" ? "原工程" : "成片") + "帧 · " + fps + " FPS";
     $("layer-props").disabled = v.locked || blocked;
@@ -482,8 +489,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
     list.replaceChildren();
     lanes.replaceChildren();
     overlay.replaceChildren();
-    items = (m.layers || []).map((info) => {
-      const item = { ...info };
+    items = (m.layers || []).map((info, index) => {
+      const item = { ...info, index };
       const row = (item.row = el("button", "layer-row", list));
       row.dataset.layer = info.id;
       const thumb = el("img", "", row);
@@ -496,7 +503,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const img = (item.img = el("img", "", box));
       img.alt = info.name;
       img.draggable = false;
-      img.src = thumb.src = "/" + s.version + "." + info.index + ".png";
+      img.src = thumb.src = info.imported
+        ? "/stickers/" + info.id + ".png"
+        : "/" + s.version + "." + info.index + ".png";
       for (const pos of ["nw", "ne", "sw", "se", "turn"]) {
         const handle = el("i", pos, box);
         handle.dataset.op = pos === "turn" ? "rotation" : "scale";
@@ -514,6 +523,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item.lane.dataset.layer = item.id;
       return item;
     });
+    $("tools").hidden = $("hierarchy").hidden =
+      !m.controls.length && !items.length;
     if (!selected()) selection = null;
     $("layer-library").hidden = $("layer-tracks").hidden = !items.length;
     accept(s);
@@ -528,20 +539,101 @@ function setupLayers({ video, seek, current, controls, changed }) {
       paint();
     }
   }
+  function stale() {
+    conflict = true;
+    $("layer-message").textContent =
+      "工程已从别处修改。请记录本次调整后放弃草稿，读取新版。";
+    panel();
+  }
   function status(s) {
-    if (!items.length || saving || s.version !== version || s.layerError)
+    if (
+      saving ||
+      s.version !== version ||
+      s.layerError ||
+      s.layerRevision === revision
+    )
       return;
-    if (s.layerRevision === revision) return;
-    if (dirty() || drag) {
-      conflict = true;
-      $("layer-message").textContent =
-        "图层已从别处修改。请放弃草稿再读取新版。";
-      panel();
-    } else {
-      accept(s);
+    if (dirty() || drag) stale();
+    else {
+      load(s);
       changed();
     }
   }
+
+  // Adding or removing an asset changes the project immediately. Keep the
+  // decoded video and the current playhead while refreshing just the layers.
+  async function changeCatalog(body) {
+    if (blocked || dirty() || !version) return;
+    video.pause();
+    saving = true;
+    block(true);
+    $("png-message").textContent = "更新贴图…";
+    try {
+      const response = await fetch("/stickers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version, revision, ...body }),
+      });
+      if (!response.ok)
+        throw Error(
+          response.status === 409
+            ? "请等待工程更新后重试"
+            : "请使用有效的静态 PNG（最多 1600 万像素）",
+        );
+      const { selected: id } = await response.json();
+      const s = await (await fetch("/status")).json();
+      if (s.version !== version || s.layerError) throw Error("请等待工程更新");
+      controls.clear();
+      selection = id;
+      load(s);
+      $("png-message").textContent = id
+        ? "已添加 · 从播放头起最多 3 秒"
+        : "已移除 · 源文件已保留";
+    } catch (err) {
+      $("png-message").textContent = err.message;
+    } finally {
+      saving = false;
+      block(false);
+      refresh();
+    }
+  }
+  function importImage(file) {
+    if (!file || blocked || dirty() || !version) return;
+    if (file.size > 8 * 1024 * 1024 || file.type !== "image/png") {
+      $("png-message").textContent = "请选择不超过 8 MiB 的静态 PNG";
+      return;
+    }
+    video.pause();
+    const anchor = $("png-anchor").value;
+    const start = nativeFrame({ anchor }, now());
+    const reader = new FileReader();
+    reader.onload = () =>
+      changeCatalog({
+        image: reader.result.split(",")[1],
+        name: file.name.replace(/\.png$/i, ""),
+        anchor,
+        start,
+      });
+    reader.readAsDataURL(file);
+  }
+  $("add-png").onclick = () => $("png-file").click();
+  $("png-file").onchange = (e) => {
+    importImage(e.target.files[0]);
+    e.target.value = "";
+  };
+  $("stage").ondragover = (e) => e.preventDefault();
+  $("stage").ondrop = (e) => {
+    e.preventDefault();
+    importImage(e.dataTransfer.files[0]);
+  };
+  $("remove-png").onclick = () => {
+    if (
+      selected()?.imported &&
+      confirm("从工程移除这张贴图？本地 PNG 将保留。")
+    )
+      changeCatalog({ remove: selection });
+  };
+
   $("layer-discard").onclick = () => {
     values = saved;
     undo.length = redo.length = 0;
@@ -593,6 +685,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     clear,
     key,
     dirty,
+    stale,
     selected: () => selection,
     revision: () => revision,
   };

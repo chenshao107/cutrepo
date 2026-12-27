@@ -75,6 +75,28 @@ def check_layers(root, page):
     assert json.loads((root/'layers.json').read_text()) == {}
     page.click('#layer-close')
     page.click('#reset')
+    # Native imports stay local, have independent timing, and render into exports.
+    page.select_option('#png-anchor', 'output')
+    page.set_input_files('#png-file',root/'assets/score.png')
+    page.wait_for_selector('#remove-png:visible')
+    catalog = root/'stickers/index.json'
+    entry, = json.loads(catalog.read_text())
+    assert entry['anchor']=='output' and entry['defaults']['start']==0
+    page.wait_for_selector('.sticker[data-layer^="png_"]:visible')
+    assert prop('end') == 72
+    subprocess.run([str(Path('.venv/bin/python').absolute()),'render.py','out.png','--frame','0'],
+                   check=True,cwd=root)
+    from PIL import Image
+    with Image.open(root/'out.png') as frame, Image.open(root/'assets/score.png') as png:
+        expected=png.convert('RGBA')
+        x,y=next((x,y) for x in range(png.width) for y in range(png.height)
+                 if expected.getpixel((x,y))[3] == 255)
+        assert frame.getpixel((480-78+x,270-30+y)) == expected.getpixel((x,y))[:3]
+    page.once('dialog', lambda d:d.accept())
+    page.click('#remove-png')
+    page.wait_for_selector('.layer-row[data-layer^="png_"]',state='detached')
+    assert json.loads(catalog.read_text())==[]
+    print('PASS image import, composited frame export and removal')
     print('PASS image layers, transform, lock, order, trimming, undo and persistence')
 
 

@@ -301,3 +301,22 @@
     margin-top: 6px;
   }
 }
+.import-row {
+  margin: 10px 0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.import-row button,
+.import-row select {
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: 12px system-ui;
+}
+.import-row select {
+  border: 1px solid var(--line);
+  background: #101114;
+  color: #c6cbd5;
+}
+#remove-png {
+  color: #ffa890;
+}

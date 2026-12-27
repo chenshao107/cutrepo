@@ -320,6 +320,38 @@ HTML 源码可分行书写。默认排版会保留文本节点中的空白和换
 
 已有自定义绘制函数的工程仍可用 `ui.Text`。素材本身的像素没有可供编辑的文字源码。
 
+### 静态 HTML 面板与 SVG 图层
+
+需要一张能独立移动的弹幕卡片和一支指示箭头时，可以直接写 [HTML](examples/layout/scenes/comment.html) 和 [SVG](examples/layout/scenes/arrow.svg)。按上节安装 Chromium 后，从仓库根目录执行 `cutrepo open examples/layout` 即可体验[完整示例](examples/layout/main.py)。示例不需要录播素材。
+
+```python
+from pathlib import Path
+from cutrepo import ui
+
+ui.html("comment", "弹幕卡片", Path("scenes/comment.html"),
+        size=(640, 238), position=(492, 214), rotation=-4)
+ui.svg("arrow", "提示箭头", Path("scenes/arrow.svg"),
+       size=(206, 152), position=(542, 393), z=1)
+```
+
+- **布局**　`size` 是透明画布的像素尺寸。传入 HTML 文件时，Chromium 按这个视口排版，支持样式表、Flex、Grid、伪元素和内嵌 SVG。可以用 `layout=False` 强制使用上节的字幕排版。传入 HTML 字符串时沿用字幕排版，需要完整布局时加 `layout=True`。
+- **矢量图**　SVG 须有完整的 `<svg>` 根元素。建议写 `viewBox`，让 Chromium 按画布尺寸缩放。路径、渐变、裁剪和滤镜直接用 SVG 语法。图层在声明尺寸下栅格化后再合成，计划放大时可用更大的 `size` 配合较小的 `scale`。
+- **文件和素材**　用 `Path` 指定工程内的 UTF-8 文件。相对资源地址以源码文件所在目录为基准，内联字符串以工程根目录为基准。图片、字体、外链样式表放在 `assets/`，例如从 `scenes/comment.html` 引用 `<img src="../assets/photo.png">`。静态渲染离线进行，禁止运行页面脚本。网页只接收透明图片。图层随时间变化可以用 Python 动画或按秒切换内容。
+- **修改范围**　选中图层，点「内容」跳到源文件。保存文件后依赖它的实例会更新。在网页编辑并保存只给当前实例写入 `scene.json` 覆盖值，原文件保持不变。点「还原源码」再保存即可重新跟随原文件。复制后的图层可以各自改。Python 通过 `obj.texts.html` 或 `obj.texts.svg` 修改同一份实例数据。
+- **分层**　一份文档在时间线上是一个对象。需要单独选中、旋转或修剪的内容应拆成独立图层。
+
+也可以直接写短片段，或用和字幕相同的时间序列。下面的箭头在图层开始半秒后出现。
+
+```python
+ui.html("card", "标签",
+        '<div style="display:grid;place-items:center;height:100%;background:#ffdf4a">高能</div>',
+        layout=True, size=(180, 80))
+ui.svg("pointer", "箭头", {
+    0: None,
+    .5: ("up", '<svg viewBox="0 0 40 40"><path fill="red" d="M0 40L20 0L40 40Z"/></svg>'),
+}, size=(80, 80), start=0, end=2)
+```
+
 ### 把第二条视频叠在主轨上
 
 例如，成片第 5 至 8 秒需要一个闹钟。从一条绿幕视频的第 1 秒开始取 3 秒，在 `main.py` 声明图层后，可以直接在网页上拖动、旋转、缩放、修剪或复制它。
@@ -349,6 +381,6 @@ cutrepo render output/frame.png --frame 4.1
 
 当前选区写入 .review/state.json，明确保存的多条意见写入 .review/notes.json。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
+服务监听根目录 Python、HTML、SVG 文件和 assets、analysis、scenes、effects 下的文件。首次成功构建后也监听其他目录中由图层直接引用的 HTML、SVG 文件。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
 运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py` 和 `python3 tests/test_switch.py`，可用 CHROMIUM 指定浏览器路径。两组测试使用临时工程，分别监听 18787 和 18789。

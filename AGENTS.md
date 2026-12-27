@@ -17,6 +17,7 @@
 
 - 当成熟的源码格式已经直观、可读、可编辑时，优先复用其语法和渲染器，选中对象直接显示生效的源码。GUI 保留空间和时间操作、预览反馈及有创作语义的联动控件。不要给同一个属性设置两套独立的编辑值。
 - 通用源码参数用 `ui.source(key, label, default, language="json")`，在帧函数中读取 `.value`。图层的独立源码用 `ui.Text(key, default, draw, language="json")`，HTML 文字优先用 `ui.html`。用已有的 `parameters` 或 `texts` 组件保存覆盖，测试预览、还原、保存重开和导出。语言标记只决定编辑模式，使用对应的解析器，避免将输入直接传给 eval 或 shell。
+- 静态图文面板优先用 `ui.html(..., Path("scenes/card.html"), size=...)`，内联布局显式传 `layout=True`。矢量图用 `ui.svg`，图片和字体放在 `assets/`。需要分别选中和调时的元素分别声明图层。改共享文件前确认实例是否已有覆盖。参考 `examples/layout/`。
 - 把人想调整的创作意图变成可选的具名控件。一个控件可以联动多个模块。参考 main.py 和 README.md，避免让前端依赖具体的特效。
 - 先用 `from cutrepo import Project` 和 `p = Project.open()` 检查工程。用 `p.objects[id].describe()` 看组件和当前值。用户手调与 Agent 编辑都用同一个对象模型。修改实例后调用 `p.save()`。若抛出 `cutrepo.Conflict`，重新打开并核对差异。保留已有 ID 和用户设置。
 - 逐帧计算中读取控件的 .value 才能随试调实时变化。构建期读取的值和声音需要应用后验证。避免在模块加载或 build() 里重复执行外部任务。

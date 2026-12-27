@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import partial
 import math
 import re
+from pathlib import Path
 from typing import Callable
 
 from . import locations, scene
@@ -169,6 +170,7 @@ class Text:
     render: Callable
     hint: str = ''
     language: str | None = None
+    path: str | None = None
 
     def __post_init__(self):
         if (not isinstance(self.key, str) or not self.key.strip()
@@ -196,27 +198,47 @@ def video(id, name, source, *, in_point=0, process=None, **properties):
     return layer(id, name, Video(source, in_point, process), **properties)
 
 
-def html(id, name, source, *, size, padding=0, **properties):
-    """One HTML fragment, or local seconds mapped to (stable key, HTML) or None."""
-    from .richtext import html_text
-    render = partial(html_text, size=size, padding=padding)
-    if isinstance(source, str):
-        source = {0: ('html', source)}
+def html(id, name, source, *, size, padding=0, layout=None, **properties):
+    """HTML caption or fixed canvas. Path sources default to full document layout."""
+    return _markup(id, name, source, 'html', size, padding, layout, properties)
+
+
+def svg(id, name, source, *, size, padding=0, **properties):
+    """One static SVG document or a sequence of (key, SVG) cues."""
+    return _markup(id, name, source, 'svg', size, padding, True, properties)
+
+
+def _markup(id, name, source, kind, size, padding, layout, properties):
+    from PIL import Image
+    from . import markup, richtext
+    if isinstance(source, (str, Path)):
+        source = {0: (kind, source)}
     if not isinstance(source, dict):
-        raise ValueError('请传入 HTML 原文或按秒排列的文字序列')
+        raise ValueError('请传入源码、Path 或按秒排列的序列')
     cues = {}
     for t, entry in source.items():
         if entry is None:
-            cues[t] = render('')
-        elif isinstance(entry, tuple) and len(entry) == 2:
-            key, markup = entry
-            cues[t] = Text(key, markup, render, language='html')
+            cues[t] = Image.new('RGBA', size)
+            continue
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            raise ValueError('每个时间点应提供 (ID, 源码或 Path) 或 None')
+        key, raw = entry
+        path = None
+        if isinstance(raw, Path):
+            file = raw.resolve()
+            if not file.is_relative_to(Path.cwd()) or file.suffix.lower() != '.' + kind:
+                raise ValueError(f'请选择工程内的 .{kind} 文件')
+            path = str(file.relative_to(Path.cwd()))
+            raw = file.read_text(encoding='utf-8')
+        if layout or (layout is None and path):
+            render = partial(markup.draw, size=size, padding=padding, kind=kind, source_path=path)
         else:
-            raise ValueError('每个时间点应提供 (句子 ID, HTML 原文) 或 None')
+            render = partial(richtext.html_text, size=size, padding=padding)
+        cues[t] = Text(key, raw, render, language=kind, path=path)
     if not any(isinstance(cue, Text) for cue in cues.values()):
-        raise ValueError('HTML 图层至少需要一段源码')
+        raise ValueError('图层至少需要一段源码')
     item = layer(id, name, cues, **properties)
-    item.html = True
+    item.markup = kind
     return item
 
 

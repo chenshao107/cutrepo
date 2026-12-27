@@ -54,14 +54,19 @@ _SET_LINE = """async ([markup, css, padding]) => {
 
 
 @lru_cache(maxsize=1)
-def _page():
+def browser():
     from playwright.sync_api import sync_playwright
 
     driver = sync_playwright().start()
     atexit.register(driver.stop)
-    browser = driver.chromium.launch(headless=True, executable_path=os.getenv("CUTREPO_CHROMIUM"))
-    atexit.register(browser.close)
-    page = browser.new_page(java_script_enabled=False, offline=True, reduced_motion='reduce')
+    instance = driver.chromium.launch(headless=True, executable_path=os.getenv("CUTREPO_CHROMIUM"))
+    atexit.register(instance.close)
+    return instance
+
+
+@lru_cache(maxsize=1)
+def _page():
+    page = browser().new_page(java_script_enabled=False, offline=True, reduced_motion='reduce')
     page.set_content(_DOCUMENT)
     return page
 

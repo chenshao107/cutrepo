@@ -37,6 +37,7 @@ class Session:
         self.status = dict(busy=True, error=None)
         self.job = None
         self.playhead = None
+        self.documents = set()
         self.lock = Lock()
         self.closed = Event()
         self.thread = Thread(target=self.watch, daemon=True)
@@ -52,10 +53,10 @@ class Session:
 
     def changes(self):
         root = self.store.root
-        files = []
+        files = {root / p for p in self.documents}
         for folder in ('assets', 'scenes', 'effects', 'analysis'):
-            files.extend(p for p in (root / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
-        files.extend(p for p in root.glob('*.py'))
+            files.update(p for p in (root / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+        files.update(p for p in root.iterdir() if p.suffix.lower() in ('.py', '.html', '.svg'))
         return plate(self.store.read()[0]), sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files if p.exists())
 
     def watch(self):
@@ -97,6 +98,13 @@ class Session:
                 if self.changes() != now:
                     last = None
                     continue
+                # Path-backed layers can live outside the standard watched directories.
+                documents = {field['content']['path'] for item in meta['layers']
+                             for field in (item.get('media') or {}).get('fields', {}).values()
+                             if field.get('content') and field['content']['path'].lower().endswith(('.html', '.svg'))}
+                if documents != self.documents:
+                    self.documents = documents
+                    last = self.changes()
                 with self.lock:
                     if self.closed.is_set():
                         return

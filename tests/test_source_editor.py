@@ -55,6 +55,10 @@ def build():
     return VideoClip(frame, duration=2).with_fps(12)
 
 # layers
+from pathlib import Path
+ui.svg('arrow', 'Arrow', Path('cards/arrow.svg'), size=(40,40), position=(265,35))
+ui.html('panel', 'Panel', '<div style="background:teal;height:100%"></div>',
+        layout=True, size=(32,24), position=(25,150))
 ui.html('title','Title',{
     0: ('first', '<span style="color:red;font-size:40px">ABC</span>'),
     1: ('next', 'DEF'),
@@ -95,6 +99,32 @@ def browser_check(page, root, url):
         page.keyboard.press('Control+a')
         page.keyboard.insert_text(value)
 
+    page.click('.layer-row[data-layer="arrow"]')
+    page.wait_for_selector('#locations [data-target=内容]')
+    assert 'cards/arrow.svg:1' in page.inner_text('#locations')
+    assert 'SVG' in page.inner_text('#cue-label')
+    replace(content, '<svg><rect></svg>')
+    page.wait_for_function("document.querySelector('#layer-message').textContent.includes('SVG')")
+    assert page.is_disabled('#layer-save')
+    replace(content, '<svg><rect width="40" height="40" fill="red"/></svg>')
+    page.wait_for_selector('#layer-save:enabled')
+    page.click('#layer-save')
+    page.wait_for_selector('#locations [data-target=覆盖]')
+    assert 'blue' in (root/'cards/arrow.svg').read_text()
+    page.click('#reset-text')
+    page.click('#layer-save')
+    page.wait_for_selector('#layer-commit', state='hidden')
+    svg = root/'cards/arrow.svg'
+    svg.write_text(svg.read_text().replace('blue', 'lime'))
+    page.wait_for_function("document.querySelector('#cue-source .cm-content').innerText.includes('lime')")
+    page.click('.layer-row[data-layer="panel"]')
+    assert 'teal' in content.inner_text()
+    replace(content, '<div style="background:violet;height:100%"></div>')
+    page.wait_for_selector('#layer-save:enabled')
+    page.click('#layer-save')
+    page.wait_for_selector('#layer-commit', state='hidden')
+    print('PASS SVG error, correction, file reload and HTML layout edit')
+    page.click('.layer-row[data-layer="title"]')
     replace(content, MARKUP)
     page.wait_for_selector('#layer-save:enabled')
     page.click('#next-text')
@@ -158,6 +188,8 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
+        (root/'cards').mkdir()
+        (root/'cards/arrow.svg').write_text('<svg><circle cx="20" cy="20" r="16" fill="blue"/></svg>')
         (root/'main.py').write_text(DEMO)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))

@@ -209,7 +209,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const next = i < 0 ? null : lines[current ? i + 1 : i];
     const input = $("cue-text");
     const text = current ? v.texts[current.key] : "";
-    const language = current?.language || (item.media.html ? "html" : null);
+    const language = current?.language || item.media.markup;
     input.hidden = !!(current && language && sourceEditor);
     sourceHost.hidden = !input.hidden;
     if (input.hidden) {
@@ -218,10 +218,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
       input.value = text;
       input.scrollTop = 0;
     }
-    input.classList.toggle("html-source", item.media.html);
+    input.classList.toggle("html-source", item.media.markup);
     input.disabled = !current;
     input.dataset.key = current?.key ?? "";
-    const label = language ? "源码" : "文字";
+    const label = language ? language.toUpperCase() + " 源码" : "文字";
     $("cue-label").textContent = single ? label :
       current ? label + " " + (i+1) + " / " + lines.length : "当前无文字";
     $("text-hint").textContent = current?.hint ?? "";
@@ -353,7 +353,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
         span = item.spans.findIndex(([, end]) => f < end),
         active = span >= 0 && item.spans[span][0] <= f;
       // A transparent gap on a higher subtitle track must not intercept a title below it.
-      const gap = active && item.media?.html && !item.media.fields[mediaTile(
+      const gap = active && item.media?.markup && !item.media.fields[mediaTile(
         item.media, v.in_point + nativeFrame(item, f) - v.start,
       )];
       item.box.hidden = !active || !v.visible || gap;
@@ -412,8 +412,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
         : "不在成片中";
       item.row.title =
         item.name +
-        (item.media?.html
-          ? " · HTML 文字"
+        (item.media?.markup
+          ? " · " + item.media.markup.toUpperCase()
           : item.media?.cues
           ? " · 图像序列"
           : item.media
@@ -553,7 +553,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     );
     $("duplicate-layer").disabled = $("remove-png").disabled =
       dirty() || blocked;
-    $("media-panel").hidden = !item.media || (item.media.html && item.media.cues.length === 1);
+    $("media-panel").hidden = !item.media || (item.media.markup && item.media.cues.length === 1);
     if (item.media) {
       $("media-panel").querySelector("h3").textContent = item.lines
         ? "文字序列 · " + item.lines.length + " 句"
@@ -629,7 +629,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     selection = item.id;
     if (frame !== undefined) seek(frame / fps);
     refresh();
-    if (item.media?.html) $("tools").closest("aside").scrollTop = 0;
+    if (item.media?.markup) $("tools").closest("aside").scrollTop = 0;
   }
   function locate(item) {
     pick(item, item.spans[0]?.[0]);
@@ -897,6 +897,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     overlay.replaceChildren();
     items = (m.layers || []).map((info, index) => {
       const item = { ...info, index };
+      if (item.media?.html) item.media.markup = "html";
       const group = (item.group = el("div", "layer-item", list));
       const row = (item.row = el("button", "layer-row", group));
       row.dataset.layer = info.id;

@@ -107,8 +107,8 @@ class ImageSequence:
                 if line.key in self.texts:
                     raise ValueError(f"重复文字 ID {line.key}")
                 self.texts[line.key] = line.default
-                fields[str(i)] = dict(key=line.key, hint=line.hint, language=line.language,
-                                      content=locations.literal(line.default))
+                ref = dict(path=line.path, line=1) if line.path else locations.literal(line.default)
+                fields[str(i)] = dict(key=line.key, hint=line.hint, language=line.language, content=ref)
         cues = [round(t * fps) for t in times]
         if cues[0] != 0 or cues[-1] >= duration or len(set(cues)) != len(cues):
             raise ValueError("图像序列须从第 0 帧开始，换图帧不能重复或超出图层")
@@ -159,7 +159,7 @@ class Layer:
         self.id, self.name, self.anchor = id, name, anchor
         self.source = source
         self.definition = locations.caller()
-        self.html = False
+        self.markup = None
         self.position = position
         self.motion = motion
         self.start, self.end = start, end
@@ -185,8 +185,9 @@ class Layer:
             media = self.media.meta
             defaults["in_point"] = media["first"]
             end = start + media["stop"] - media["first"]
-            if self.html:
-                media["html"] = True
+            if self.markup:
+                media["markup"] = self.markup
+                media["html"] = self.markup == "html"
                 # A single title, like a still, has no finite source handles.
                 if len(media["cues"]) == 1:
                     media["still"] = True

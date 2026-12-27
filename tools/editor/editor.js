@@ -67,6 +67,7 @@ window.createSourceEditor = (host, onChange, onFocus) => {
     set(key, language, value, label) {
       const id = JSON.stringify([key, language]);
       if (view && identity === id && view.state.doc.toString() === value) return;
+      const switched = identity !== id;
       identity = id;
       mode.textContent = language.toUpperCase();
       const syntax = languages.get(language.toLowerCase());
@@ -80,8 +81,14 @@ window.createSourceEditor = (host, onChange, onFocus) => {
           }),
         ],
       });
-      if (view) view.setState(state);
-      else view = new EditorView({parent: host, state});
+      if (!view) view = new EditorView({parent: host, state});
+      else {
+        view.setState(state);
+        if (switched) {
+          view.scrollDOM.scrollTop = 0;
+          view.scrollDOM.scrollLeft = 0;
+        }
+      }
     },
     destroy() {
       view?.destroy();

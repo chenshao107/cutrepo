@@ -110,9 +110,10 @@ class Worker:
     def _stop(self):
         if self.process is not None:
             self.pipe.close()
-            # EOF lets the renderer close its Playwright transport before exit.
+            # A newly prewarmed worker can still be laying out HTML/SVG when
+            # the editor closes. Let it reach EOF and close Playwright first.
             try:
-                self.process.wait(timeout=1)
+                self.process.wait(timeout=4)
             except subprocess.TimeoutExpired:
                 terminate(self.process)
             self.process = None

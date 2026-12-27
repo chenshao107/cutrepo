@@ -81,8 +81,24 @@ def main():
             cmd.add_argument('--preview', action='store_true')
             for option in ('frame', 'start', 'end'):
                 cmd.add_argument('--'+option, type=float)
+    notes = commands.add_parser('notes', help='读取或归档工程的审片反馈')
+    actions = notes.add_subparsers(dest='action', required=True)
+    for name in ('list', 'resolve'):
+        action = actions.add_parser(name)
+        action.add_argument('--project', default='.', type=Path)
+        if name == 'resolve':
+            action.add_argument('ids', nargs='+', help='已完成的反馈 ID')
     args = parser.parse_args()
     try:
+        if args.command == 'notes':
+            from . import feedback
+            root = args.project.expanduser().resolve()
+            if not (root / 'main.py').is_file():
+                raise ValueError(f'找不到工程 {root}/main.py')
+            cache = root / '.review'
+            result = feedback.pending(cache) if args.action == 'list' else feedback.resolve(cache, args.ids)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return
         if args.command == 'render':
             command = [sys.executable, '-B', '-m', 'cutrepo.render', str(args.output.expanduser().resolve())]
             for option in ('frame', 'start', 'end'):

@@ -7,11 +7,10 @@ from pathlib import Path
 import re
 import signal
 from threading import Thread
-import time
 
 from PIL import Image
 
-from . import audio, editor, scene, ui
+from . import audio, editor, feedback, scene, ui
 from .library import Library, create, project_path
 from .project import Project
 from .session import EDIT_ROUTES, layer_data, plate
@@ -95,7 +94,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         if self.path == '/status':
             with self.session.lock:
-                data = dict(status, notes=self.session.read_notes())
+                data = dict(status, notes=feedback.pending(self.session.store.cache),
+                            projectPath=str(self.session.store.root))
                 data.pop('plate', None)
                 focus = data.get('focus')
                 if focus and not (self.session.store.cache / (focus['version'] + '.focus.jpg')).is_file():
@@ -242,8 +242,13 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     return self.reply({'error': str(exc)})
             with self.session.lock:
+                cache = self.session.store.cache
                 if self.path == '/delete':
-                    self.session.save('notes', [n for n in self.session.read_notes() if n['id'] != data['id']])
+                    feedback.delete(cache, data['id'])
+                elif self.path == '/note' and 'editId' in data:
+                    if not isinstance(data['editId'], str):
+                        raise ValueError
+                    feedback.save(cache, data['text'], edit_id=data['editId'])
                 else:
                     if data['version'] != status.get('version'):
                         return self.send_error(409)
@@ -265,15 +270,20 @@ class Handler(BaseHTTPRequestHandler):
                         record['object'] = selected
                     record['layerRevision'] = data.get('layerRevision')
                     if self.path == '/note':
-                        text = data['text'].strip()
-                        if not text or len(text)>2000:
+                        scope = data.get('scope', 'range')
+                        if scope not in ('point', 'range'):
                             raise ValueError
-                        record.update(id=str(time.time_ns()), text=text)
-                        self.session.save('notes', self.session.read_notes() + [record])
+                        record['scope'] = scope
+                        cue = data.get('cue')
+                        if cue is not None:
+                            layer = next(item for item in project.layers if item['id'] == selected)
+                            field = next(f for f in layer['media']['fields'].values() if f['key'] == cue)
+                            record['cue'] = field['key']
+                        feedback.save(cache, data['text'], anchor=record)
                     else:
                         self.session.playhead = t
                         self.session.save('state', record)
-        except scene.Conflict:
+        except (scene.Conflict, feedback.Changed):
             return self.send_error(409)
         except (KeyError, TypeError, ValueError, AttributeError, OSError, StopIteration, Image.DecompressionBombError):
             return self.send_error(400)

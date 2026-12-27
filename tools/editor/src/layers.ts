@@ -1323,6 +1323,22 @@ export function setupLayers({
     dirty,
     stale,
     selected: () => selection,
+    reviewTarget() {
+      const item = selected(),
+        frame = now();
+      if (!item?.spans.some(([a, b]) => a <= frame && frame < b)) return null;
+      const cue =
+        item.kind === "audio"
+          ? undefined
+          : item.lines?.find((line) => line.start <= frame && frame < line.end)?.key;
+      return { object: item.id, cue };
+    },
+    recall(id: string) {
+      const item = items.find((x) => x.id === id);
+      if (blocked || !item) return false;
+      pick(item);
+      return true;
+    },
     cue: () => {
       const item = selected();
       return item?.kind !== "audio" && item?.lines ? displayedField?.key : undefined;

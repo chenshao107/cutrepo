@@ -396,6 +396,18 @@ export function setupControls({
     load,
     filter,
     selected: () => selected,
+    reviewTarget() {
+      const obj = selected && objects.get(selected);
+      return obj && active(obj, Math.min(current().time, duration - 1 / fps()))
+        ? { object: obj.id }
+        : null;
+    },
+    recall(id: string) {
+      if (!objects.has(id)) return false;
+      pinned = false;
+      show(id);
+      return true;
+    },
     mode: () => mode,
     clear: () => show(null),
     dirty: () => dirty,

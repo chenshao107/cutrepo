@@ -1,10 +1,11 @@
 import { $, errorMessage } from "./dom";
 import { iconButton } from "./icons";
+import { setupFeedback } from "./feedback";
 import { setupLayers } from "./layers";
 import { setupControls } from "./controls";
 import { setupLocations } from "./locations";
 import { setupTimeline } from "./timeline";
-import type { Status, ReadyStatus, Playhead, Feedback } from "./model";
+import type { Status, ReadyStatus, Playhead } from "./model";
 
 const v = $("video", "video");
 let ver = "",
@@ -15,7 +16,6 @@ let ver = "",
   loop = false,
   drag: number | null = null,
   timer: number,
-  notesKey = "",
   ready = false;
 const fmt = (t: number) => {
   const ms = Math.round(1000 * t);
@@ -27,18 +27,12 @@ const fmt = (t: number) => {
 };
 const clamp = (t: number) => Math.min(D, Math.max(0, t)),
   snap = (t: number) => clamp(Math.round(t * F) / F);
-const range = (l: number, r: number) => fmt(l) + " – " + fmt(r);
 const hint = (s: string) => ($("hint").textContent = s);
-type ReviewRequest =
-  | [url: "./state", data: Playhead]
-  | [url: "./note", data: Playhead & { text: string }]
-  | [url: "./delete", data: { id: string }];
-
-async function post(...[url, obj]: ReviewRequest) {
-  const r = await fetch(url, {
+async function saveState() {
+  const r = await fetch("./state", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(obj),
+    body: JSON.stringify(state()),
   });
   if (!r.ok) throw Error("未写入，请检查预览版本");
 }
@@ -61,6 +55,33 @@ const controls = setupControls({
 const layers = setupLayers({ video: v, seek, current: state, controls, changed: draw });
 const cuts = setupTimeline({ video: v, current: state, select, controls, layers });
 const showLocations = setupLocations({ video: v, current: state, cue: layers.cue });
+const feedback = setupFeedback({
+  video: v,
+  current: state,
+  fmt,
+  ready: () => ready,
+  fps: () => F,
+  duration: () => D,
+  target: () => layers.reviewTarget() ?? controls.reviewTarget(),
+  clipAt: cuts.clipAt,
+  resume: toggle,
+  recall(note) {
+    if (!ready) return false;
+    v.pause();
+    a = note.scope === "point" ? 0 : clamp(note.start);
+    b = note.scope === "point" ? D : clamp(note.end);
+    if (a >= b) {
+      a = 0;
+      b = D;
+    }
+    controls.clear();
+    layers.clear();
+    seek(note.time);
+    const found = !note.object || layers.recall(note.object) || controls.recall(note.object);
+    draw();
+    return found && (!note.cue || layers.reviewTarget()?.cue === note.cue);
+  },
+});
 v.addEventListener("seeked", () => {
   draw();
 });
@@ -82,12 +103,11 @@ function draw() {
   $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";
   $("area").style.left = (a / D) * 100 + "%";
   $("area").style.width = ((b - a) / D) * 100 + "%";
-  $("range").textContent = range(a, b);
+  $("range").textContent = fmt(a) + " – " + fmt(b);
   $("frames").textContent =
     (b - a).toFixed(3) + " s  ·  帧 [" + Math.round(a * F) + ", " + Math.round(b * F) + ")";
   clearTimeout(timer);
-  if (ready)
-    timer = setTimeout(() => post("./state", state()).catch((e) => hint(errorMessage(e))), 120);
+  if (ready) timer = setTimeout(() => saveState().catch((e) => hint(errorMessage(e))), 120);
 }
 function seek(t: number) {
   if (ready) {
@@ -193,6 +213,7 @@ document.onkeydown = (e) => {
     Space: toggle,
     ArrowLeft: () => step(-1),
     ArrowRight: () => step(1),
+    KeyM: feedback.begin,
     KeyI: markIn,
     KeyO: markOut,
   };
@@ -228,69 +249,11 @@ ruler.onpointerup = () => {
   draw();
 };
 ruler.onpointercancel = () => (drag = null);
-$("save", "button").onclick = async () => {
-  const text = $("text", "textarea").value.trim();
-  if (!ready || !text) return hint("请先选择片段并填写反馈。");
-  try {
-    await post("./note", { ...state(), text });
-    $("text", "textarea").value = "";
-    hint("已保存至 .review/notes.json，告诉 Codex 读取反馈。");
-  } catch (e) {
-    hint(errorMessage(e));
-  }
-};
-$("copy", "button").onclick = async () => {
-  const s =
-    "main.py · " +
-    cuts.clipAt(v.currentTime) +
-    " · " +
-    (state().object ? state().object + " · " : "") +
-    range(a, b) +
-    " · " +
-    F +
-    " fps · " +
-    $("text", "textarea").value;
-  try {
-    await navigator.clipboard.writeText(s);
-    hint("已复制，可粘贴到 Codex。");
-  } catch {
-    hint(s);
-  }
-};
 function button(label: string, fn: () => void) {
   let x = document.createElement("button");
   x.textContent = label;
   x.onclick = fn;
   return x;
-}
-function notes(list: Feedback[]) {
-  const key = JSON.stringify(list) + ver + layers.revision();
-  if (key === notesKey) return;
-  notesKey = key;
-  $("count").textContent = String(list.length);
-  $("notes").replaceChildren();
-  for (let n of list.reverse()) {
-    let row = document.createElement("article"),
-      p = document.createElement("p");
-    p.textContent = n.text;
-    row.append(
-      button(range(n.start, n.end), () => select(n.start, n.end)),
-      p,
-    );
-    if (n.object) {
-      const tag = document.createElement("small");
-      tag.textContent = "对象 · " + n.object + "　";
-      row.append(tag);
-    }
-    if (n.version !== ver || (n.layerRevision && n.layerRevision !== layers.revision()))
-      row.append("旧版时间码　");
-    row.append(
-      button("删除", async () => {
-        if (confirm("删除这条反馈？")) await post("./delete", { id: n.id });
-      }),
-    );
-    $("notes").append(row);
-  }
 }
 const focusFrame = $("focus-frame", "img");
 let focusRequest: string | null;
@@ -401,7 +364,7 @@ async function poll(): Promise<void> {
     layers.status(s);
     controls.status(s);
     cuts.status(s);
-    notes(s.notes);
+    feedback.update(s);
   } catch {
     $("status").textContent = "● 连接中断";
   }

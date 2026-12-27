@@ -252,6 +252,36 @@
       color: var(--mint);
       padding: 5px 7px;
     }
+    #note-markers {
+      position: relative;
+      height: 21px;
+      margin-bottom: -12px;
+    }
+    #note-markers:empty { height: 0; margin: 0; }
+    #note-markers button {
+      position: absolute;
+      transform: translateX(-50%);
+      padding: 0;
+      width: 20px;
+      height: 20px;
+      border: none;
+      background: transparent;
+      color: #ffca79;
+      font: bold 12px monospace;
+    }
+    #note-markers button:hover { background: #514334; }
+    #note-markers button.old { color: #b4b5bc; }
+    #note-anchor {
+      color: #ffca79;
+      margin: 12px 0 0;
+    }
+    #note-options { margin-top: 6px; }
+    #note-options button, #batch, #cancel-note {
+      padding: 5px 7px;
+      font-size: 12px;
+    }
+    #notes article.active { border-left: 2px solid #ffca79; padding-left: 8px; }
+    #notes article button { max-width: 100%; overflow-wrap: anywhere; }
     #notes {
       max-height: 38vh;
       overflow: auto;
@@ -329,11 +359,13 @@
           <button id="prev" data-icon="prev" title="上一帧 · ←">上一帧</button>
           <button id="next" data-icon="next" title="下一帧 · →">下一帧</button>
           <span class="timecode"><time id="clock"></time> <small id="total"></small></span>
-          <button class="right" id="mute" data-icon="volume" aria-pressed="false">静音</button>
+          <button class="right" id="add-note" title="暂停并记录反馈 · M" aria-keyshortcuts="M">反馈 M</button>
+          <button id="mute" data-icon="volume" aria-pressed="false">静音</button>
           <button id="full" data-icon="full">全屏</button>
         </nav>
         <small id="audio-message" role="alert"></small>
         <div class="timeline">
+          <div id="note-markers" role="group" aria-label="反馈标记"></div>
           <div id="ruler" title="单击定位，拖动选段">
             <div id="area"></div>
             <div id="cursor"></div>
@@ -511,24 +543,34 @@
         <p class="muted" id="message" role="status"></p>
         <hr />
       </div>
-      <h2>选段反馈</h2>
+      <h2>审片反馈</h2>
       <h3>当前选区</h3>
       <div id="range"></div>
       <small id="frames"></small>
+      <p id="note-anchor" hidden></p>
+      <div class="row" id="note-options" hidden>
+        <button id="note-scope"></button>
+        <button id="note-object"></button>
+        <button class="right" id="cancel-note" title="放弃本次输入 · Esc">取消</button>
+      </div>
       <textarea
         id="text"
         maxlength="2000"
-        placeholder="写下想改的地方，例如「这里的闪光弱一点，保留撞击声」"
+        aria-label="审片反馈"
+        placeholder="按 M 或点此记录反馈，Ctrl + Enter 保存"
       ></textarea>
       <div class="row">
         <button id="copy">复制引用</button
         ><button class="primary right" id="save">保存反馈</button>
       </div>
       <p id="hint" class="muted" role="status">
-        选区自动写入本地。告诉 Codex「看当前选段」即可，反馈不会自动发送。
+        按 M 暂停并记录，Ctrl + Enter 保存。反馈仅保存在本工程。
       </p>
       <hr />
-      <h3>已保存的反馈　<span id="count">0</span></h3>
+      <div class="row">
+        <h3>待处理　<span id="count">0</span></h3>
+        <button class="right" id="batch" disabled>复制批量指令</button>
+      </div>
       <div id="notes"></div>
     </aside>
   </main>

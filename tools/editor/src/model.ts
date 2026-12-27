@@ -16,7 +16,13 @@ export interface Playhead {
   object: string | null;
   layerRevision: string;
 }
-export interface Feedback extends Pick<Playhead, "version" | "start" | "end"> {
+export interface NoteAnchor extends Playhead {
+  scope: "point" | "range";
+  cue?: string;
+}
+export interface Feedback extends Pick<Playhead, "version" | "time" | "start" | "end"> {
+  scope?: NoteAnchor["scope"];
+  cue?: string;
   object?: string;
   layerRevision?: string | null;
   id: string;
@@ -148,6 +154,7 @@ interface Progress {
   busy: boolean;
   error: string | null;
   notes: Feedback[];
+  projectPath: string;
   focus?: { version: string; time: number };
 }
 export interface ReadyStatus extends Progress, LayerState {

@@ -132,10 +132,6 @@ class Session:
                     target.with_suffix('.focus.jpg').unlink(missing_ok=True)
                     target.with_suffix('.focus.tmp').unlink(missing_ok=True)
 
-    def read_notes(self):
-        path = self.store.cache / 'notes.json'
-        return json.loads(path.read_text()) if path.exists() else []
-
     def save(self, name, value):
         atomic_json(self.store.cache / (name + '.json'), value)
 

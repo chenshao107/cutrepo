@@ -192,7 +192,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (!item?.lines) return;
     const lines = item.lines, v = values[item.id];
     const i = lines.findIndex((line) => f < line.end);
-    const current = i >= 0 && lines[i].start <= f ? lines[i] : null;
+    const single = item.media.html && item.media.cues.length === 1;
+    const current = single ? item.media.fields[0] :
+      i >= 0 && lines[i].start <= f ? lines[i] : null;
     if (panel.lines === lines && panel.line === current && panel.index === i) return;
     panel.lines = lines;
     panel.line = current;
@@ -201,12 +203,20 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const next = i < 0 ? null : lines[current ? i + 1 : i];
     const input = $("cue-text");
     const text = current ? v.texts[current.key] : "";
-    if (input.value !== text && !input.composing) input.value = text;
+    if (input.value !== text && !input.composing) {
+      input.value = text;
+      input.scrollTop = 0;
+    }
+    input.classList.toggle("html-source", item.media.html);
     input.disabled = !current;
     input.dataset.key = current?.key ?? "";
-    $("cue-label").textContent = current ? "文字 " + (i+1) + " / " + lines.length : "当前无文字";
+    const label = item.media.html ? "HTML 源码" : "文字";
+    $("cue-label").textContent = single ? label :
+      current ? label + " " + (i+1) + " / " + lines.length : "当前无文字";
     $("text-hint").textContent = current?.hint ?? "";
     $("reset-text").disabled = !current || text === item.defaults.texts[current.key];
+    $("reset-text").textContent = single ? "还原源码" : "还原本句";
+    $("prev-text").hidden = $("next-text").hidden = single;
     $("prev-text").disabled = !prev;
     $("next-text").disabled = !next;
     $("prev-text").onclick = () => pick(item, prev.start);
@@ -290,18 +300,19 @@ function setupLayers({ video, seek, current, controls, changed }) {
     }
   }
   function trim(item, v, edge, target) {
+    const bounded = item.media && !item.media.still;
     if (edge === "start") {
       const start = clamp(
         target,
-        item.media ? Math.max(0, v.start + item.media.first - v.in_point) : 0,
+        bounded ? Math.max(0, v.start + item.media.first - v.in_point) : 0,
         v.end - 1,
       );
-      return item.media
+      return bounded
         ? { start, in_point: v.in_point + start - v.start }
         : { start };
     }
     let last = Math.max(limit(item), v.start + 1);
-    if (item.media)
+    if (bounded)
       last = Math.min(last, v.start + item.media.stop - v.in_point);
     return { end: clamp(target, v.start + 1, last) };
   }
@@ -329,7 +340,11 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const v = values[item.id],
         span = item.spans.findIndex(([, end]) => f < end),
         active = span >= 0 && item.spans[span][0] <= f;
-      item.box.hidden = !active || !v.visible;
+      // A transparent gap on a higher subtitle track must not intercept a title below it.
+      const gap = active && item.media?.html && !item.media.fields[mediaTile(
+        item.media, v.in_point + nativeFrame(item, f) - v.start,
+      )];
+      item.box.hidden = !active || !v.visible || gap;
       if (span >= 0 && v.visible && item.media) paintMedia(item, f, v, span);
       if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
@@ -385,7 +400,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
         : "不在成片中";
       item.row.title =
         item.name +
-        (item.media?.cues
+        (item.media?.html
+          ? " · HTML 文字"
+          : item.media?.cues
           ? " · 图像序列"
           : item.media
             ? " · 视频"
@@ -524,7 +541,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     );
     $("duplicate-layer").disabled = $("remove-png").disabled =
       dirty() || blocked;
-    $("media-panel").hidden = !item.media;
+    $("media-panel").hidden = !item.media || (item.media.html && item.media.cues.length === 1);
     if (item.media) {
       $("media-panel").querySelector("h3").textContent = item.lines
         ? "文字序列 · " + item.lines.length + " 句"
@@ -599,6 +616,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     selection = item.id;
     if (frame !== undefined) seek(frame / fps);
     refresh();
+    if (item.media?.html) $("tools").closest("aside").scrollTop = 0;
   }
   function locate(item) {
     pick(item, item.spans[0]?.[0]);

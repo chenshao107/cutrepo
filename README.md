@@ -229,51 +229,46 @@ ui.layer("scoreboard", "计分牌", {0: card("0 : 0"), 1.5: card("0 : 1")},
 
 换图时间从图层起点算起，单位为秒，从第 0 帧开始。每幅图保持到下一次切换或图层结束。各图尺寸要一致，换算到工程帧后不能重叠。预览只为每次换图生成一张图。画面需要跟随控件实时变化时，可以传入无参函数，例如 `{0: lambda: card(str(points.value))}`。让跨越面板的字幕使用更高的 `z`，这样挪动或隐藏面板时字幕会留在原位。
 
-### 在图层上直接改字幕
+### 点击文字，直接改 HTML 源码
 
-在图像序列里用 `ui.Text(句子ID, 默认原文, 绘制函数, hint=输入提示)` 声明可编辑的句子。绘制函数接收原文，返回固定尺寸的 Pillow 图片。可接纯文字、HTML 排版或工程自己的绘制代码。画面有变动时，编辑器和导出调用同一个函数。
+用 `ui.html` 声明标题、花字、字幕等文字图层。选中文字后，右侧显示渲染时使用的 HTML 片段。把颜色、字号、描边等样式直接写在标签里，改 `color` 就能预览新颜色。位置、旋转、时间和动画仍由图层管理。
 
-以下示例选用 HTML 和 CSS。需要在引擎仓库根目录安装可选依赖并准备 Chromium。
+在引擎仓库根目录安装可选依赖并准备 Chromium。
 
 ```bash
 python -m pip install -e '.[html]'
 python -m playwright install chromium
 ```
 
-也可将 `CUTREPO_CHROMIUM` 设为本机兼容的 Chromium 可执行文件路径。请在渲染机器上安装字体。以下代码放在已有的 `main.py`，示例时长为 3 秒。
+也可将 `CUTREPO_CHROMIUM` 设为本机兼容的 Chromium 可执行文件路径。请在渲染机器上安装字体。在已有的 `main.py` 中添加一层花字和一条字幕轨。
 
 ```python
 from cutrepo import ui
-from cutrepo.richtext import html_text
 
-theme = """
-.caption { font: 700 56px/1.2 "Noto Sans CJK SC", sans-serif; color: white;
-           -webkit-text-stroke: 10px #211630; paint-order: stroke fill }
-.caption * { paint-order: stroke fill }
-em { color: #ffdf4a; font-style: normal }
-strong { color: #ff5084; font-size: 1.2em }
-"""
-
-def caption(line):
-    return html_text(line, size=(1080, 160), css=theme, padding=16)
-
-ui.layer("dialogue", "对白字幕", {
-    0: ui.Text("reason", "<em>出门前</em>再收拾", caption, hint="用 <em> 强调"),
-    1.4: caption(""),
-    1.8: ui.Text("reply", "那为什么<strong>不出门</strong>？", caption),
-}, start=0, end=3, position=(640, 620), z=20)
+ui.html("reaction", "反应花字",
+        '<span style="color:#ffdf4a;font-size:92px;font-weight:700">确实</span>',
+        size=(400, 150), start=1, end=2.5, position=(260, 250), rotation=-10)
+ui.html("dialogue", "对白字幕", {
+    0: ("reason", '<span style="color:white;font-size:56px">出门前再收拾</span>'),
+    1.4: None,
+    1.8: ("reply", '<span style="color:pink;font-size:60px">确实啊！</span>'),
+}, size=(1080, 160), padding=16, start=0, end=3, position=(640, 620), z=20)
 ```
 
-暂停后选中字幕。右侧可改当前句、按成片顺序跳转、还原本句，点「保存图层」写入工程。复制图层后各自保存文字。重复剪入同一段原片时，跟随原片的同一句会同步变化。脚本重排时保留句子 ID。Agent 也可直接改同一属性。
+单条文字直接传 HTML。多句按图层局部秒数排列，每项是稳定的句子 ID 和 HTML，`None` 表示空白。在画面或列表中选中图层，修改后点「保存图层」。保存只覆盖改过的源码。复制图层后各自保存文字。主轨重复剪入同一段原片时，跟随原片的同一句会同步变化。
 
 ```python
 from cutrepo import Project
 p = Project.open()
-p.objects["dialogue"].texts.reason = '<span style="color:cyan">今晚</span>就收拾！'
+obj = p.objects["reaction"]
+obj.texts.html = obj.texts.html.replace("#ffdf4a", "#00efff")
+p.objects["dialogue"].texts.reply = '<span style="color:cyan;font-size:56px">确实啊！</span>'
 p.save()
 ```
 
-每句原文为单行，最多 4096 字。HTML 版可用 `<br>` 换行。支持 `span b i strong em mark u s sub sup small br ruby rt rp`、`class` 和 `style`。文字中的小于号可写成 `&lt;`。渲染器在独立的离线 Chromium 页面排版，按内容和样式缓存透明图片。脚本、外部资源和交互不可用。动态位移和缩放继续通过 `motion` 控制。样式文件可放进工程的 `effects/` 目录，方便预览服务监听改动。
+每段源码为单行，最多 4096 字，画面换行用 `<br>`。支持 `span b i strong em mark u s sub sup small br ruby rt rp`、`class` 和 `style`。文字中的小于号可写成 `&lt;`。渲染器在独立的离线 Chromium 页面排版，按内容和样式缓存透明图片。脚本、外部资源和交互不可用。
+
+已有自定义绘制函数的工程仍可用 `ui.Text`。素材本身的像素没有可供编辑的文字源码。
 
 ### 把第二条视频叠在主轨上
 

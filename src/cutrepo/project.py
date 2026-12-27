@@ -196,7 +196,8 @@ class Project:
         old = self.values[key]
         # Trim the head without changing the displayed source frame at the playhead.
         # Moving both endpoints translates the clip and leaves the media offset intact.
-        if item.get('media') and 'start' in changes and 'end' not in changes and 'in_point' not in changes:
+        if (item.get('media') and not item['media'].get('still')
+                and 'start' in changes and 'end' not in changes and 'in_point' not in changes):
             if type(changes['start']) is not int:
                 raise ValueError('入帧须为整数')
             changes['in_point'] = old['in_point'] + changes['start'] - old['start']

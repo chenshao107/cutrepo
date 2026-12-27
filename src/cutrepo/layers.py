@@ -157,6 +157,7 @@ class Layer:
             raise ValueError("anchor 必须为 source 或 output")
         self.id, self.name, self.anchor = id, name, anchor
         self.source = source
+        self.html = False
         self.position = position
         self.motion = motion
         self.start, self.end = start, end
@@ -182,6 +183,12 @@ class Layer:
             media = self.media.meta
             defaults["in_point"] = media["first"]
             end = start + media["stop"] - media["first"]
+            if self.html:
+                media["html"] = True
+                # A single title, like a still, has no finite source handles.
+                if len(media["cues"]) == 1:
+                    media["still"] = True
+                    media["stop"] = max(limit, media["stop"])
             width, height = self.media.size
         else:
             if isinstance(self.source, Image.Image):

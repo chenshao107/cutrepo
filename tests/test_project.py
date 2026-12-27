@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from moviepy import ColorClip
 import numpy as np
@@ -42,6 +43,38 @@ class ProjectTest(unittest.TestCase):
         if track:
             meta['timeline'] = Timeline.from_data(track).data()
         return Project(meta, store=self.store)
+
+    def test_html_source_is_preserved_across_title_and_timed_layer_edits(self):
+        gold = '<span style="color:#ffdf4a">确实</span>'
+        cyan = gold.replace('#ffdf4a', '#00efff')
+
+        def draw(markup, *, size, padding):
+            return Image.new('RGBA', size, 'cyan' if markup == cyan else 'yellow' if markup else None)
+
+        with patch.object(ui, 'layers', []), patch.object(ui, '_object_ids', set()), \
+                patch('cutrepo.richtext.html_text', draw):
+            title = ui.html('title', '花字', gold, size=(6, 4), start=1, end=1.5)
+            track = ui.html('sub', '字幕', {0: None, .5: ('agree', gold), 1: None}, size=(8, 4))
+            with self.assertRaises(ValueError):
+                ui.html('empty', '空', {0: None}, size=(8, 4))
+        stack = layers.Stack([title, track], self.edit, (40, 24), self.root)
+        self.meta['layers'] = stack.meta
+        self.assertTrue(stack.meta[0]['media']['still'])
+        self.assertTrue(stack.meta[1]['media']['html'])
+        self.assertEqual(list(stack.meta[1]['media']['fields']), ['1'])
+        p = self.open()
+        self.assertEqual(p.objects['title'].texts.html, gold)
+        p.objects['title'].texts.html = cyan
+        p.objects['title'].timing.start = 8
+        p.objects['title'].timing.end = 20
+        p.save()
+        p = self.open()
+        self.assertEqual(p.objects['title'].texts.html, cyan)
+        self.assertEqual(p.objects['sub'].texts.agree, gold)
+        source = ColorClip((40, 24), color=(0, 0, 0), duration=3).with_fps(10)
+        clip = stack.apply(source, project=p)
+        for t, pixel in ((.1, [0, 0, 0]), (.6, [255, 255, 0]), (1.9, [0, 255, 255])):
+            np.testing.assert_array_equal(clip.get_frame(t)[12, 20], pixel)
 
     def test_text_tracks_are_sparse_and_local_to_each_instance(self):
         def draw(line):

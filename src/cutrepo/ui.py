@@ -1,6 +1,7 @@
 """Project-declared controls. Read control.value at frame time for live updates."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 import math
 import re
 from typing import Callable
@@ -178,6 +179,30 @@ def video(id, name, source, *, in_point=0, process=None, **properties):
     """Declare a silent overlay. Time arguments are seconds. process(RGB) may return RGBA."""
     from .video import Video
     return layer(id, name, Video(source, in_point, process), **properties)
+
+
+def html(id, name, source, *, size, padding=0, **properties):
+    """One HTML fragment, or local seconds mapped to (stable key, HTML) or None."""
+    from .richtext import html_text
+    render = partial(html_text, size=size, padding=padding)
+    if isinstance(source, str):
+        source = {0: ('html', source)}
+    if not isinstance(source, dict):
+        raise ValueError('请传入 HTML 原文或按秒排列的文字序列')
+    cues = {}
+    for t, entry in source.items():
+        if entry is None:
+            cues[t] = render('')
+        elif isinstance(entry, tuple) and len(entry) == 2:
+            key, markup = entry
+            cues[t] = Text(key, markup, render)
+        else:
+            raise ValueError('每个时间点应提供 (句子 ID, HTML 原文) 或 None')
+    if not any(isinstance(cue, Text) for cue in cues.values()):
+        raise ValueError('HTML 图层至少需要一段源码')
+    item = layer(id, name, cues, **properties)
+    item.html = True
+    return item
 
 
 class Slider:

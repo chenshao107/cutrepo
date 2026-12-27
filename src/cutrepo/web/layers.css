@@ -234,6 +234,12 @@
 #cue-text:focus {
   outline: 1px solid var(--mint);
 }
+#cue-text.html-source {
+  height: clamp(168px, 23vh, 264px);
+  font: 13px/1.55 "Cascadia Code", Consolas, monospace;
+  overflow-wrap: anywhere;
+  color: #e1f2f0;
+}
 .alpha-row {
   display: flex;
   align-items: center;
@@ -259,6 +265,10 @@
 }
 #layer-commit {
   margin-top: 12px;
+  position: sticky;
+  bottom: 0;
+  background: #191b21;
+  padding: 8px 0;
 }
 #layer-message {
   font-size: 12px;

@@ -1,5 +1,4 @@
 """Render static documents in an isolated, offline Chromium page."""
-from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -7,7 +6,7 @@ from urllib.parse import quote, unquote, urlsplit
 from PIL import Image
 
 from .richtext import browser
-from .ui import validate_text
+from .documents import validate_source
 
 
 _ORIGIN = 'https://cutrepo.invalid'
@@ -58,11 +57,10 @@ def asset(root, url):
     return path if path.is_file() else None
 
 
-@lru_cache(maxsize=32)
 def _render(root, source_path, size, kind, source, padding):
     page = browser().new_page(viewport=dict(width=size[0], height=size[1]),
                               java_script_enabled=False, offline=True, reduced_motion='reduce')
-    address = _ORIGIN + '/' + quote(source_path or 'inline.' + kind)
+    address = _ORIGIN + '/' + quote(str(source_path or 'inline.' + kind))
     failed = []
     doc = {}
 
@@ -97,9 +95,9 @@ def _render(root, source_path, size, kind, source, padding):
 
 
 def draw(source, *, size, kind, source_path=None, padding=0):
-    validate_text(source, kind)
+    validate_source(source, kind)
     if not 0 <= padding < min(size)/2:
         raise ValueError('留白应小于画布短边的一半')
     if not source.strip():
         return Image.new('RGBA', size)
-    return _render(Path.cwd(), source_path, tuple(size), kind, source, padding).copy()
+    return _render(Path.cwd(), source_path, tuple(size), kind, source, padding)

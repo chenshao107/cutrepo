@@ -74,6 +74,9 @@ class EditorTest(unittest.TestCase):
                 editor.open_source(root, 8888, dict(path='main.py', line=21))
                 self.assertEqual(run.call_args.args[0], ['/opt/code', folder, '--goto', str(root/'main.py')+':21:1'])
                 self.assertEqual(run.call_args.kwargs['env']['VSCODE_IPC_HOOK_CLI'], folder+'/cli.sock')
+                (root/'cards.rgb').touch()
+                editor.open_source(root, 8888, dict(path='cards.rgb', line=1))
+                self.assertEqual(run.call_args.args[0][-1], str(root/'cards.rgb')+':1:1')
                 (workspace/'other.py').touch()
                 (root/'outside.py').symlink_to(workspace/'other.py')
                 for name in ('../other.py', 'outside.py'):
@@ -81,7 +84,7 @@ class EditorTest(unittest.TestCase):
                         editor.open_source(root, 8888, dict(path=name, line=1))
                 with self.assertRaises(ValueError):
                     editor.bind(root, 8888, root/'child')
-                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_count, 2)
 
 
 class ForwardingTest(unittest.TestCase):

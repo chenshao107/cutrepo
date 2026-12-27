@@ -63,6 +63,8 @@ class Object:
                     components={k: v.as_dict() for k, v in self.components.items()})
 
     def __getattr__(self, name):
+        if name == 'texts':  # Public alias for existing projects, no second state.
+            name = 'sources'
         if name in self.components:
             return self.components[name]
         raise AttributeError(name)
@@ -147,8 +149,12 @@ class Project:
                 raise ValueError(f'{key} 缺少原型 {ref["prototype"]}，请恢复脚本定义')
             self._layer(prototypes[ref['prototype']], key, ref['name'])
 
-    def sources(self, key, *, text=None):
+    def sources(self, key, *, cue=None, text=None):
         """Resolve a saved instance, not the browser's path or an unsaved draft."""
+        if text is not None:
+            if cue is not None:
+                raise ValueError('请只指定一个源码 ID')
+            cue = text
         obj = self.objects[key]
         refs = {}
 
@@ -168,12 +174,13 @@ class Project:
         if obj.kind == 'layer':
             item = next(i for i in self.layers if i['id'] == key)
             patch = self._data['overrides'].get(key, {})
-            if text is not None:
+            if cue is not None:
                 fields = item['media']['fields']
-                field = next(f for f in fields.values() if f['key'] == text)
-                if text in patch.get('texts', {}):
-                    stored('覆盖', 'overrides', key, 'texts', text)
+                field = next(f for f in fields.values() if f['key'] == cue)
+                if cue in patch.get('texts', {}):
+                    stored('覆盖', 'overrides', key, 'texts', cue)
                 add('原文' if refs else '内容', field.get('content'))
+                add('渲染器', field.get('renderer'))
             add('定义', item.get('definition'))
             add('动画', item.get('motionSource'))
             if patch and '覆盖' not in refs:
@@ -195,7 +202,7 @@ class Project:
         obj = self._register(key, 'layer', name, prototype=item['prototype'], anchor=item['anchor'],
                              script=item['component']['name'] if item.get('component') else None)
         self.layers.append(item)
-        style = layers.resolve(info['defaults'], self._data['overrides'].get(key, {}))
+        style = layers.resolve(info['defaults'], scene.decode_layer(self._data['overrides'].get(key, {})))
         self._check(item, style)
         self.values[key] = style
         for group, fields in dict(transform=('x', 'y', 'rotation', 'scale'),
@@ -204,10 +211,10 @@ class Project:
             obj.components[group] = Component(
                 lambda fields=fields: {k: self.values[key][k] for k in fields},
                 lambda field, value: self.update(key, **{field: value}))
-        if 'texts' in style:
-            obj.components['texts'] = Component(
-                lambda: self.values[key]['texts'],
-                lambda field, value: self.update(key, texts={**self.values[key]['texts'], field: value}))
+        if 'sources' in style:
+            obj.components['sources'] = Component(
+                lambda: self.values[key]['sources'],
+                lambda field, value: self.update(key, sources={**self.values[key]['sources'], field: value}))
         if item.get('component'):
             obj.components['motion'] = Component(
                 lambda: self.values[key]['params'],
@@ -216,11 +223,11 @@ class Project:
     @staticmethod
     def _check(item, style):
         layers.validate(style)
-        if 'texts' in style:
-            if style['texts'].keys() != item['defaults'].get('texts', {}).keys() or not style['texts']:
-                raise ValueError('文字 ID 与脚本不匹配')
+        if 'sources' in style:
+            if style['sources'].keys() != item['defaults'].get('sources', {}).keys() or not style['sources']:
+                raise ValueError('源码 ID 与脚本不匹配')
             for field in item['media']['fields'].values():
-                ui.validate_text(style['texts'][field['key']], field.get('language'))
+                ui.validate_source(style['sources'][field['key']], field.get('language'))
         media = item.get('media')
         if media:
             if not media['first'] <= style['in_point'] <= media['stop'] - (style['end']-style['start']):
@@ -237,6 +244,7 @@ class Project:
             raise KeyError(key)
         item = next(i for i in self.layers if i['id'] == key)
         old = self.values[key]
+        changes = scene.decode_layer(changes)
         # Trim the head without changing the displayed source frame at the playhead.
         # Moving both endpoints translates the clip and leaves the media offset intact.
         if (item.get('media') and not item['media'].get('still')
@@ -249,7 +257,7 @@ class Project:
         self.values[key] = style
         patch = layers.overrides(item['defaults'], style)
         if patch:
-            self._data['overrides'][key] = patch
+            self._data['overrides'][key] = scene.encode_layer(patch)
         else:
             self._data['overrides'].pop(key, None)
 

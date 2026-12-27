@@ -60,7 +60,7 @@ class ProjectTest(unittest.TestCase):
         stack = layers.Stack([title, track], self.edit, (40, 24), self.root)
         self.meta['layers'] = stack.meta
         self.assertTrue(stack.meta[0]['media']['still'])
-        self.assertTrue(stack.meta[1]['media']['html'])
+        self.assertEqual(stack.meta[1]['media']['language'], 'html')
         self.assertEqual(list(stack.meta[1]['media']['fields']), ['1'])
         p = self.open()
         self.assertEqual(p.objects['title'].texts.html, gold)

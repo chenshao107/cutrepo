@@ -55,9 +55,9 @@ cutrepo render output/final.mp4
 cutrepo open ./my-video --workspace "$PWD"
 ```
 
-- 暂停后选中对象，点击属性栏的「内容」「定义」或「动画」链接。Ctrl 点击画面对象直接打开第一个来源。普通点击继续用于选择和拖动。
+- 暂停后选中对象，点击属性栏的「内容」「渲染器」「定义」或「动画」链接。Ctrl 点击画面对象直接打开第一个来源。普通点击继续用于选择和拖动。
 - 「覆盖」表示当前实例的生效值写在 `scene.json`，改「原文」只会改变默认值。要恢复继承，在网页还原当前文字并保存图层。源码链接指向已保存的内容，浏览器里的草稿请先保存或撤销。
-- 通过 `Project.open(path).sources("dialogue", text="agree")` 可读取同样的位置。文字按项目内已加载 Python 模块中唯一匹配的字符串字面量定位。重复、拼接或动态生成的文字可能只能定位到注册图层的代码。动画定位到函数或可调用对象的方法。
+- 通过 `Project.open(path).sources("dialogue", cue="agree")` 可读取同样的位置。文字按项目内已加载 Python 模块中唯一匹配的字符串字面量定位。重复、拼接或动态生成的文字可能只能定位到注册图层的代码。动画定位到函数或可调用对象的方法。
 - `--workspace` 指定 VS Code 实际打开的文件夹，须包含工程。省略时，如果当前目录包含工程且不是用户主目录或文件系统根目录，使用当前目录，否则使用工程目录。直接从网页加载且从未绑定的工程使用工程目录。CutRepo 把文件夹和文件行号一同交给 `code`。找不到匹配窗口时 VS Code 可能新开窗口，CLI 无法锁定具体分栏或同目录的多个窗口。多根工作区尚未适配。
 - 重连后可在目标终端重新执行同一条 `cutrepo open`，无需重启渲染服务。CLI 和服务应使用相同的 `XDG_DATA_HOME`。工作区和连接信息按服务端口、工程分别保存在本机数据目录的 `cutrepo/editor/` 下。
 - Remote SSH 下让素材和 Python 依赖留在远程 Linux。用 VS Code 的「端口」视图转发远程 8787，访问本机实际分配的回环端口并保留 URL 中的工程路径。服务只监听远程回环地址，无需向公网开放。SSH 转发与显卡加速各自独立，当前默认编码器仍为 CPU 上的 libx264。
@@ -273,11 +273,32 @@ def palette():
 
 选中「画面配色」即可查看和修改。试调会调用工程代码渲染当前帧，预览失败时保留草稿供修正。点「应用全部改动」保存并重建预览。逐帧读取 `.value` 才能即时试调，只在 `build()` 里读取的值要等重建才会生效。当前帧预览无法验证其他帧或尚未执行的分支。
 
-图层也能用同一个编辑器。`ui.html` 自动启用 HTML 模式。自定义图层可写 `ui.layer("card", "卡片", {0: ui.Text("body", raw, draw, language="json")})`，`draw(raw)` 由工程提供并返回固定尺寸的 Pillow 图片。这里的修改按图层实例和句子保存，点「保存图层」提交。Agent 可通过 `p.objects["art"].parameters.colors` 和 `p.objects["card"].texts.body` 读取或赋值，再调用 `p.save()`。
+Agent 可通过 `p.objects["art"].parameters.colors` 读取或赋值，再调用 `p.save()`。如果内容需要在画面上独立选中、移动和复制，使用下节的源码图层。
 
 编辑器内置离线 CodeMirror，支持查找替换（Ctrl+F）、缩进（Tab / Shift+Tab）、撤销（Ctrl+Z）和展开。支持 HTML、CSS、JSON、XML、SVG 和 Python 语法高亮，其他语言按纯文本显示。`language` 只影响编辑方式，解析和执行由受信任的项目代码决定。源码字段支持多行、LF 换行、最多 65536 字，单次编辑请求上限为 1 MiB。普通 `ui.Text` 省略 `language` 时沿用单行输入。
 
 开发编辑器时，在 `tools/editor/` 下执行 `npm ci` 和 `npm run build`，同时提交源码、锁文件和生成的 `src/cutrepo/web/editor.js`。使用 CutRepo 无需安装 Node.js。
+
+### 用 Python 添加一种可编辑的源码图层
+
+`ui.html` 和 `ui.svg` 都通过 `ui.source_layer` 接入。工程可以自己解释任意文本格式，只需写一个从当前源码生成图像的函数。选中、拖动、修剪、编辑、复制、预览和导出由框架处理。比如把下面这段加入工程的 `main.py`，选中色块后直接编辑颜色字符串。
+
+```python
+from PIL import Image
+from cutrepo import ui
+
+def swatch(doc: ui.Document) -> Image.Image:
+    return Image.new("RGBA", doc.size, doc.text.strip())
+
+ui.source_layer("accent", "色块", "#ff694b", size=(180, 80), render=swatch)
+```
+
+从仓库根目录执行 `cutrepo open examples/chart`，选中「镜头时长」并修改第二列帧数。这个[工程](examples/chart/main.py)把 [CSV](examples/chart/data/cuts.csv) 交给[工程自己的绘制函数](examples/chart/chart.py)，最长的镜头会自动高亮。示例使用 Pillow 和 DejaVu 字体。
+
+- **输入**　字符串表示内联源码，`Path` 表示工程内的 UTF-8 文件。也可以传 `{0: ("intro", "#ff694b"), 1: None, 2: ("end", "#167369")}`，键是图层局部秒数，从 0 开始，`None` 留空。每段使用唯一且稳定的 ID。单段默认 ID 是 `main`，可用 `key` 指定。
+- **绘制**　读 `doc.text` 获取当前生效内容，包含实例覆盖或预览草稿。`doc.path` 是相对工程的原文件路径，内联时为 `None`。可用它解析相对资源，重新读取原文件会绕过草稿。`doc.key` 是当前段 ID。返回尺寸为 `doc.size` 的 Pillow 图像，透明通道会保留。
+- **刷新**　源码文件和工程内能定位到的渲染函数文件自动监听。其他依赖用 `depends_on=[Path("data/theme.json")]` 声明。每段静态图像按源码和控件修订缓存，绘制函数应保持确定性。`cache=False` 可关闭绘制缓存。需要连续运动时配合图层动画，逐帧计算仍可放进 `build()`。
+- **保存**　网页点「保存图层」或用 Python 设置 `p.objects["accent"].sources.main` 后调用 `p.save()`。两者修改同一份实例覆盖。用 `p.sources("accent", cue="main")` 查看可定位的内容、覆盖和渲染函数。旧 API `obj.texts` 仍指向同一组件，工程文件继续沿用第一版的 `texts` 字段，无需迁移。
 
 ### 点击文字，直接改 HTML 源码
 
@@ -311,8 +332,8 @@ ui.html("dialogue", "对白字幕", {
 from cutrepo import Project
 p = Project.open()
 obj = p.objects["reaction"]
-obj.texts.html = obj.texts.html.replace("#ffdf4a", "#00efff")
-p.objects["dialogue"].texts.reply = '<span style="color:cyan;font-size:56px">确实啊！</span>'
+obj.sources.html = obj.sources.html.replace("#ffdf4a", "#00efff")
+p.objects["dialogue"].sources.reply = '<span style="color:cyan;font-size:56px">确实啊！</span>'
 p.save()
 ```
 
@@ -337,7 +358,7 @@ ui.svg("arrow", "提示箭头", Path("scenes/arrow.svg"),
 - **布局**　`size` 是透明画布的像素尺寸。传入 HTML 文件时，Chromium 按这个视口排版，支持样式表、Flex、Grid、伪元素和内嵌 SVG。可以用 `layout=False` 强制使用上节的字幕排版。传入 HTML 字符串时沿用字幕排版，需要完整布局时加 `layout=True`。
 - **矢量图**　SVG 须有完整的 `<svg>` 根元素。建议写 `viewBox`，让 Chromium 按画布尺寸缩放。路径、渐变、裁剪和滤镜直接用 SVG 语法。图层在声明尺寸下栅格化后再合成，计划放大时可用更大的 `size` 配合较小的 `scale`。
 - **文件和素材**　用 `Path` 指定工程内的 UTF-8 文件。相对资源地址以源码文件所在目录为基准，内联字符串以工程根目录为基准。图片、字体、外链样式表放在 `assets/`，例如从 `scenes/comment.html` 引用 `<img src="../assets/photo.png">`。静态渲染离线进行，禁止运行页面脚本。网页只接收透明图片。图层随时间变化可以用 Python 动画或按秒切换内容。
-- **修改范围**　选中图层，点「内容」跳到源文件。保存文件后依赖它的实例会更新。在网页编辑并保存只给当前实例写入 `scene.json` 覆盖值，原文件保持不变。点「还原源码」再保存即可重新跟随原文件。复制后的图层可以各自改。Python 通过 `obj.texts.html` 或 `obj.texts.svg` 修改同一份实例数据。
+- **修改范围**　选中图层，点「内容」跳到源文件。保存文件后依赖它的实例会更新。在网页编辑并保存只给当前实例写入 `scene.json` 覆盖值，原文件保持不变。点「还原源码」再保存即可重新跟随原文件。复制后的图层可以各自改。Python 通过 `obj.sources.html` 或 `obj.sources.svg` 修改同一份实例数据。
 - **分层**　一份文档在时间线上是一个对象。需要单独选中、旋转或修剪的内容应拆成独立图层。
 
 也可以直接写短片段，或用和字幕相同的时间序列。下面的箭头在图层开始半秒后出现。
@@ -381,6 +402,6 @@ cutrepo render output/frame.png --frame 4.1
 
 当前选区写入 .review/state.json，明确保存的多条意见写入 .review/notes.json。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python、HTML、SVG 文件和 assets、analysis、scenes、effects 下的文件。首次成功构建后也监听其他目录中由图层直接引用的 HTML、SVG 文件。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
+服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
-运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py` 和 `python3 tests/test_switch.py`，可用 CHROMIUM 指定浏览器路径。两组测试使用临时工程，分别监听 18787 和 18789。
+运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py` 和 `python3 tests/test_source_editor.py`，可用 CHROMIUM 指定浏览器路径。三组测试使用临时工程，前两组分别监听 18787 和 18789，第三组使用临时端口。

@@ -56,6 +56,13 @@ def build():
 
 # layers
 from pathlib import Path
+def swatch(doc):
+    color = doc.text.strip() or Path('cards/default.color').read_text()
+    return Image.new('RGBA', doc.size, color)
+
+ui.source_layer('data', 'Swatch', Path('cards/value.rgb'), size=(16,16),
+                language='rgb', render=swatch, position=(260,150),
+                depends_on=['cards/default.color'])
 ui.svg('arrow', 'Arrow', Path('cards/arrow.svg'), size=(40,40), position=(265,35))
 ui.html('panel', 'Panel', '<div style="background:teal;height:100%"></div>',
         layout=True, size=(32,24), position=(25,150))
@@ -76,6 +83,9 @@ def browser_check(page, root, url):
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.set_default_timeout(16000)
     page.goto(url)
+    # The very first build fails before it has any layer metadata.
+    page.wait_for_function("document.querySelector('#error').textContent.includes('value.rgb')")
+    (root/'cards/value.rgb').write_text('red')
     page.wait_for_function('document.querySelector("video").readyState >= 2')
     page.click('[data-layer="title"].layer-row')
     content = page.locator('#cue-source .cm-content')
@@ -99,6 +109,19 @@ def browser_check(page, root, url):
         page.keyboard.press('Control+a')
         page.keyboard.insert_text(value)
 
+    page.click('.layer-row[data-layer="data"]')
+    page.wait_for_selector('#locations [data-target=渲染器]')
+    assert 'cards/value.rgb:1' in page.inner_text('#locations')
+    assert 'RGB' in page.inner_text('#cue-label')
+    assert content.inner_text().strip() == 'red'
+    (root/'cards/value.rgb').write_text('')
+    page.wait_for_function("document.querySelector('#cue-source .cm-content').innerText.trim() === ''")
+    (root/'cards/default.color').write_text('invalid')
+    page.wait_for_function("document.querySelector('#error').textContent.includes('invalid')")
+    (root/'cards/default.color').write_text('green')
+    page.wait_for_function("!document.querySelector('#error').textContent && !video.seeking && video.readyState>=2 && document.querySelector('#status').textContent.includes('预览已更新')")
+    page.wait_for_selector('#locations [data-target=渲染器]')
+    print('PASS custom file, missing source recovery, declared dependency and renderer location')
     page.click('.layer-row[data-layer="arrow"]')
     page.wait_for_selector('#locations [data-target=内容]')
     assert 'cards/arrow.svg:1' in page.inner_text('#locations')
@@ -189,6 +212,7 @@ if __name__ == '__main__':
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
         (root/'cards').mkdir()
+        (root/'cards/default.color').write_text('blue')
         (root/'cards/arrow.svg').write_text('<svg><circle cx="20" cy="20" r="16" fill="blue"/></svg>')
         (root/'main.py').write_text(DEMO)
         with socket.socket() as sock:

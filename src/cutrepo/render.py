@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from . import ui
+from . import ui, documents
 from .runtime import build
 
 
@@ -19,6 +19,15 @@ def render():
     args = parser.parse_args()
     if args.interactive and not args.preview:
         parser.error('--interactive requires --preview')
+    with documents.track_inputs() as inputs:
+        try:
+            run(args, parser)
+        finally:
+            if args.interactive and inputs:
+                args.output.with_suffix('.inputs.json').write_text(json.dumps(inputs))
+
+
+def run(args, parser):
     project, source, stack = build()
     try:
         export(args, parser, project, source, stack)

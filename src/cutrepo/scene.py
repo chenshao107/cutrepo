@@ -15,6 +15,24 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+# Format 1 stores editable strings under "texts", irrespective of syntax.
+def decode_layer(data):
+    if not isinstance(data, dict) or 'texts' not in data:
+        return data
+    if 'sources' in data:
+        raise ValueError('重复的图层源码')
+    result = data.copy()
+    result['sources'] = result.pop('texts')
+    return result
+
+
+def encode_layer(data):
+    result = data.copy()
+    if 'sources' in result:
+        result['texts'] = result.pop('sources')
+    return result
+
+
 class Store:
     """All mutable files for one project. The editor never switches its cwd."""
     def __init__(self, root='.'):

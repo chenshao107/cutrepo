@@ -194,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/source':
                 with self.session.lock:
                     project = self.session.current_project(data)
-                    refs = project.sources(data['id'], text=data.get('textKey'))
+                    refs = project.sources(data['id'], cue=data.get('textKey'))
                 if 'target' in data:
                     try:
                         editor.open_source(project.store.root, self.server.server_port, refs[data['target']])
@@ -207,11 +207,11 @@ class Handler(BaseHTTPRequestHandler):
                     info = next(i for i in project.layers if i['id'] == data['id'])
                     cue = data['cue']
                     if type(cue) is not int:
-                        raise ValueError('无效文字索引')
+                        raise ValueError('无效源码索引')
                     field = info['media']['fields'][str(cue)]
-                    line = ui.validate_text(data['text'], field.get('language'))
+                    line = ui.validate_source(data['text'], field.get('language'))
                 try:
-                    image = self.session.worker.request(data['version'], 'text', [info['index'], cue],
+                    image = self.session.worker.request(data['version'], 'document', [info['index'], cue],
                                                         {field['key']: line})
                 except ValueError as exc:
                     return self.reply({'error': str(exc).strip().splitlines()[-1]}, code=422)

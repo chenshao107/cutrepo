@@ -1,13 +1,10 @@
 """Project-declared controls. Read control.value at frame time for live updates."""
 from contextlib import contextmanager
-from dataclasses import dataclass
-from functools import partial
 import math
 import re
-from pathlib import Path
-from typing import Callable
 
 from . import locations, scene
+from .documents import Document, SourceCue, SourceSequence, validate_source
 
 
 _controls = {}
@@ -25,6 +22,7 @@ def read():
 
 
 _values = None
+_control_revision = 0
 
 
 def bind(parameters):
@@ -37,7 +35,7 @@ def bind(parameters):
 def validate(spec, value):
     kind = spec['kind']
     if kind == 'source':
-        return validate_text(value, spec['language'])
+        return validate_source(value, spec['language'])
     if kind in ('slider', 'number'):
         valid = (type(value) in (int, float) and math.isfinite(value)
                  and spec['min'] <= value <= spec['max'])
@@ -77,8 +75,11 @@ def describe():
 
 
 def update(values):
+    global _control_revision
     for key, value in validate_all(describe(), values).items():
-        _controls[key].value = value
+        if _controls[key].value != value:
+            _control_revision += 1
+            _controls[key].value = value
 
 
 @contextmanager
@@ -148,35 +149,12 @@ def source(key, label, default, *, language='text'):
     return Control('source', key, label, default, language=language)
 
 
+# Compatibility for projects with mixed images and editable single-line subtitles.
+Text = SourceCue
+
+
 def validate_text(value, language=None):
-    if language is not None:
-        if not isinstance(language, str) or not re.fullmatch('[a-zA-Z0-9_+.-]{1,32}', language):
-            raise ValueError('请指定源码语言，如 html、css 或 json')
-        if (not isinstance(value, str) or len(value) > 65536
-                or re.search(r'[\x00\r\ud800-\udfff]', value)):
-            raise ValueError('源码最多 65536 字，换行请用 LF')
-        return value
-    if (not isinstance(value, str) or len(value) > 4096
-            or re.search(r'[\x00\r\n\ud800-\udfff]', value)):
-        raise ValueError('文字须为 4096 字以内的单行文本')
-    return value
-
-
-@dataclass(frozen=True)
-class Text:
-    """An editable line in an image sequence. The project owns markup and drawing."""
-    key: str
-    default: str
-    render: Callable
-    hint: str = ''
-    language: str | None = None
-    path: str | None = None
-
-    def __post_init__(self):
-        if (not isinstance(self.key, str) or not self.key.strip()
-                or not callable(self.render) or not isinstance(self.hint, str)):
-            raise ValueError('请提供文字 ID 和绘制函数')
-        validate_text(self.default, self.language)
+    return validate_source(value, language)
 
 
 def layer(id, name, source, **properties):
@@ -198,48 +176,39 @@ def video(id, name, source, *, in_point=0, process=None, **properties):
     return layer(id, name, Video(source, in_point, process), **properties)
 
 
+def source_layer(id, name, source, *, render, size, language='text', key='main',
+                 hint='', depends_on=(), cache=True, **properties):
+    """Declare a static or timed source layer. render(Document) returns a Pillow image."""
+    sequence = SourceSequence(source, render=render, size=size, language=language, key=key,
+                              hint=hint, depends_on=depends_on, cache=cache,
+                              controls=lambda: _control_revision)
+    return layer(id, name, sequence, **properties)
+
+
 def html(id, name, source, *, size, padding=0, layout=None, **properties):
     """HTML caption or fixed canvas. Path sources default to full document layout."""
-    return _markup(id, name, source, 'html', size, padding, layout, properties)
+    from . import markup, richtext
+    # Bind at declaration time, just like custom renderers.
+    caption = richtext.html_text
+
+    def render(doc):
+        if layout or (layout is None and doc.path):
+            return markup.draw(doc.text, size=doc.size, kind='html', source_path=doc.path, padding=padding)
+        return caption(doc.text, size=doc.size, padding=padding)
+
+    return source_layer(id, name, source, render=render, size=size, language='html',
+                        key='html', **properties)
 
 
 def svg(id, name, source, *, size, padding=0, **properties):
     """One static SVG document or a sequence of (key, SVG) cues."""
-    return _markup(id, name, source, 'svg', size, padding, True, properties)
+    from . import markup
 
+    def render(doc):
+        return markup.draw(doc.text, size=doc.size, kind='svg', source_path=doc.path, padding=padding)
 
-def _markup(id, name, source, kind, size, padding, layout, properties):
-    from PIL import Image
-    from . import markup, richtext
-    if isinstance(source, (str, Path)):
-        source = {0: (kind, source)}
-    if not isinstance(source, dict):
-        raise ValueError('请传入源码、Path 或按秒排列的序列')
-    cues = {}
-    for t, entry in source.items():
-        if entry is None:
-            cues[t] = Image.new('RGBA', size)
-            continue
-        if not isinstance(entry, tuple) or len(entry) != 2:
-            raise ValueError('每个时间点应提供 (ID, 源码或 Path) 或 None')
-        key, raw = entry
-        path = None
-        if isinstance(raw, Path):
-            file = raw.resolve()
-            if not file.is_relative_to(Path.cwd()) or file.suffix.lower() != '.' + kind:
-                raise ValueError(f'请选择工程内的 .{kind} 文件')
-            path = str(file.relative_to(Path.cwd()))
-            raw = file.read_text(encoding='utf-8')
-        if layout or (layout is None and path):
-            render = partial(markup.draw, size=size, padding=padding, kind=kind, source_path=path)
-        else:
-            render = partial(richtext.html_text, size=size, padding=padding)
-        cues[t] = Text(key, raw, render, language=kind, path=path)
-    if not any(isinstance(cue, Text) for cue in cues.values()):
-        raise ValueError('图层至少需要一段源码')
-    item = layer(id, name, cues, **properties)
-    item.markup = kind
-    return item
+    return source_layer(id, name, source, render=render, size=size, language='svg',
+                        key='svg', **properties)
 
 
 class Slider:

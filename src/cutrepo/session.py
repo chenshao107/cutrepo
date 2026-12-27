@@ -6,7 +6,7 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
-from . import scene, timeline, ui
+from . import documents, scene, timeline, ui
 from .project import Project
 from .worker import Worker, terminate
 
@@ -37,7 +37,7 @@ class Session:
         self.status = dict(busy=True, error=None)
         self.job = None
         self.playhead = None
-        self.documents = set()
+        self.dependencies = set()
         self.lock = Lock()
         self.closed = Event()
         self.thread = Thread(target=self.watch, daemon=True)
@@ -53,11 +53,11 @@ class Session:
 
     def changes(self):
         root = self.store.root
-        files = {root / p for p in self.documents}
+        files = set(root.glob("*.py"))
         for folder in ('assets', 'scenes', 'effects', 'analysis'):
             files.update(p for p in (root / folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
-        files.update(p for p in root.iterdir() if p.suffix.lower() in ('.py', '.html', '.svg'))
-        return plate(self.store.read()[0]), sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files if p.exists())
+        return (plate(self.store.read()[0]), {p: documents.stamp(p) for p in files},
+                {name: documents.stamp(root / name) for name in self.dependencies})
 
     def watch(self):
         status = self.status
@@ -92,19 +92,20 @@ class Session:
                 _, errors = job.communicate()
                 if self.closed.is_set():
                     return
+                report = target.with_suffix('.inputs.json')
+                inputs = json.loads(report.read_bytes()) if report.exists() else {}
+                # Compare one post-build snapshot with what the renderer actually read.
+                # Keep prior inputs on failure so fixing any of them can trigger recovery.
+                if job.returncode:
+                    inputs = {**now[2], **inputs}
+                self.dependencies = set(inputs)
+                last = (now[0], now[1], inputs)
+                if self.changes() != last:
+                    last = None
+                    continue
                 if job.returncode:
                     raise RuntimeError(errors[-2000:])
                 meta = json.loads(target.with_suffix('.json').read_text())
-                if self.changes() != now:
-                    last = None
-                    continue
-                # Path-backed layers can live outside the standard watched directories.
-                documents = {field['content']['path'] for item in meta['layers']
-                             for field in (item.get('media') or {}).get('fields', {}).values()
-                             if field.get('content') and field['content']['path'].lower().endswith(('.html', '.svg'))}
-                if documents != self.documents:
-                    self.documents = documents
-                    last = self.changes()
                 with self.lock:
                     if self.closed.is_set():
                         return
@@ -125,6 +126,7 @@ class Session:
             finally:
                 with self.lock:
                     status.pop('focus', None)
+                    target.with_suffix('.inputs.json').unlink(missing_ok=True)
                     target.with_suffix('.focus.jpg').unlink(missing_ok=True)
                     target.with_suffix('.focus.tmp').unlink(missing_ok=True)
 

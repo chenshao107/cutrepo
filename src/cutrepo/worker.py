@@ -14,7 +14,7 @@ import traceback
 def serve(pipe):
     stack = None
     try:
-        from PIL import Image
+        from .render import preview_image
         from . import layers
         from .runtime import build
         from . import ui
@@ -32,7 +32,7 @@ def serve(pipe):
         while True:
             command, target, values = json.loads(pipe.recv_bytes())
             try:
-                if command == 'text':
+                if command == 'document':
                     ui.update(saved)
                     index, cue = target
                     image = stack.items[index].media.image(cue, values)
@@ -60,7 +60,7 @@ def serve(pipe):
                         else:
                             composed = clip
                         revision = state[1]
-                image = Image.fromarray((composed if live else clip).get_frame(t))
+                image = preview_image(composed if live else clip, t)
                 if image.height > 540:
                     image.thumbnail((image.width, 540))
                 buf = BytesIO()

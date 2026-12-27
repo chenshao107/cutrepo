@@ -234,7 +234,7 @@
 #cue-text:focus {
   outline: 1px solid var(--mint);
 }
-#cue-text.html-source {
+#cue-text.multiline-source {
   height: clamp(168px, 23vh, 264px);
   font: 13px/1.55 "Cascadia Code", Consolas, monospace;
   overflow-wrap: anywhere;

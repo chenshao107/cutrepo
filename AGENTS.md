@@ -1,9 +1,9 @@
 # CutRepo 引擎与创作工程
 
-- 引擎代码在 `src/cutrepo/`，示例工程在 `examples/moon/`。创作工程可以位于任意目录。先用 `cutrepo list` 核对目标工程，所有素材、反馈和脚本路径都相对于该工程。开发引擎时从仓库根目录执行 `.venv/bin/python -m unittest discover`。
+- 引擎代码在 `src/cutrepo/`，示例工程在 `examples/`。创作工程可以位于任意目录。先用 `cutrepo list` 核对目标工程，所有素材、反馈和脚本路径都相对于该工程。开发引擎时从仓库根目录执行 `.venv/bin/python -m unittest discover`。
 - 用 `cutrepo open 路径` 复用统一服务。新作品用 `cutrepo init 路径` 创建。可从工程目录运行以下命令，也可通过 `Project.open(path)` 或 `cutrepo render --project 路径` 指定工程。只运行可信的工程。
 
-- 使用 VS Code 时从集成终端运行 `cutrepo open 工程目录 --workspace 工作区根目录`。通过 `Project.open(path).sources(id, text=句子ID)` 区分实际覆盖与脚本默认值。测试跳转用隔离接收器，避免用文件名和 `--reuse-window` 抢占用户其他窗口。
+- 使用 VS Code 时从集成终端运行 `cutrepo open 工程目录 --workspace 工作区根目录`。通过 `Project.open(path).sources(id, cue=源码ID)` 区分实际覆盖与脚本默认值。测试跳转用隔离接收器，避免用文件名和 `--reuse-window` 抢占用户其他窗口。
 
 ## 在工程中剪辑
 
@@ -16,7 +16,8 @@
 ## 可交互的 Python 工程
 
 - 当成熟的源码格式已经直观、可读、可编辑时，优先复用其语法和渲染器，选中对象直接显示生效的源码。GUI 保留空间和时间操作、预览反馈及有创作语义的联动控件。不要给同一个属性设置两套独立的编辑值。
-- 通用源码参数用 `ui.source(key, label, default, language="json")`，在帧函数中读取 `.value`。图层的独立源码用 `ui.Text(key, default, draw, language="json")`，HTML 文字优先用 `ui.html`。用已有的 `parameters` 或 `texts` 组件保存覆盖，测试预览、还原、保存重开和导出。语言标记只决定编辑模式，使用对应的解析器，避免将输入直接传给 eval 或 shell。
+- 通用源码参数用 `ui.source`。独立的源码图层优先用 `ui.html`、`ui.svg`。其他文本格式在创作工程内用 `ui.source_layer(..., render=draw, language="csv", size=(w, h))`，见 `examples/chart/`。读取 `doc.text` 绘制固定尺寸的 Pillow 图片，额外文件用 `depends_on` 声明。不要把具体格式的分支加进引擎或前端。
+- 图层实例用 `obj.sources[源码ID]` 读写，保留用户覆盖。测试预览、还原、复制、保存重开和导出。语言标记只决定编辑模式，使用对应的解析器，避免将输入直接传给 eval 或 shell。
 - 静态图文面板优先用 `ui.html(..., Path("scenes/card.html"), size=...)`，内联布局显式传 `layout=True`。矢量图用 `ui.svg`，图片和字体放在 `assets/`。需要分别选中和调时的元素分别声明图层。改共享文件前确认实例是否已有覆盖。参考 `examples/layout/`。
 - 把人想调整的创作意图变成可选的具名控件。一个控件可以联动多个模块。参考 main.py 和 README.md，避免让前端依赖具体的特效。
 - 先用 `from cutrepo import Project` 和 `p = Project.open()` 检查工程。用 `p.objects[id].describe()` 看组件和当前值。用户手调与 Agent 编辑都用同一个对象模型。修改实例后调用 `p.save()`。若抛出 `cutrepo.Conflict`，重新打开并核对差异。保留已有 ID 和用户设置。
@@ -48,7 +49,7 @@
 
 - 判断哪些画面元素需要单独选中、隐藏或移动。例如遮弹幕的面板要保留下方录播的完整画面，把面板、上面的贴图和跨越边界的字幕分别声明为独立图层。只注册 `ui.object` 参数不会产生可点选的画面。验收时在预览里隐藏图层，检查下方是否露出预期内容。
 - 同一面板或字幕分时换图时，可用 `ui.layer(id, name, {0: image_a, 2.5: image_b})`。键是图层局部秒数，值是等尺寸的 Pillow 图片或返回图片的无参函数。这样只生成一条叠加轨，方便整层调整。
-- 新增标题、花字、提示和对白字幕默认用 `ui.html`，见 README 示例。让人点选时能直接看到完整的 HTML 片段，把可修改的颜色、字号、描边等写进内联 style。勿把文字预先画成图片、只留 CSS 类名或额外生成配色控件。单条通过 `obj.texts.html`，多句通过 `obj.texts[句子ID]` 读写，保留用户的覆盖。检查字体、最长句、描边、换行和画面边缘。
+- 新增标题、花字、提示和对白字幕默认用 `ui.html`，见 README 示例。让人点选时能直接看到完整的 HTML 片段，把可修改的颜色、字号、描边等写进内联 style。勿把文字预先画成图片、只留 CSS 类名或额外生成配色控件。单条通过 `obj.sources.html`，多句通过 `obj.sources[句子ID]` 读写，保留用户的覆盖。检查字体、最长句、描边、换行和画面边缘。
 - 制作贴图、反应图和装饰时，先结合台词、表情和画面留白决定是否添加。优先使用授权素材或程序绘制，避免遮挡字幕、人物和关键弹幕。希望人能微调时声明 `ui.layer`，避免在 `build()` 里再画一次。
 - 用 `obj = p.objects[id]` 读取图层。可编辑 `obj.transform`、`obj.timing`、`obj.appearance` 和自定义的 `obj.motion`。用 `obj.duplicate()` 创建独立实例。保留图层 ID、导入文件和用户调整。反馈的 object 也可以是图层 ID。位置和旋转保存为增量，缩放保存为倍数，时间区间保存为对应时间轴的帧号。检查 layerRevision 是否变化。首次保存后只使用 scene.json，旧版分散的文件仅作迁移输入。
 - 跟随台词的贴图使用 source，独立于主轨的贴图使用 output。需要每个副本独立调动画时，继承 ui.Motion，用 ui.Slider 声明字段，参考 main.py。motion(t) 以图层局部秒数计算位移、旋转、缩放或透明度。用 cutrepo render 核对入场、关键帧和退场，网页底片本身不包含可编辑图层。

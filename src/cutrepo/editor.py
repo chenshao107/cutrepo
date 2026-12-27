@@ -35,7 +35,7 @@ def bind(root, port, workspace=None):
 def open_source(root, port, ref):
     path = (root / ref['path']).resolve()
     if (not path.is_relative_to(root) or not path.is_file()
-            or path.suffix.lower() not in {'.py', '.json', '.html', '.svg'} or ':' in str(path)):
+            or ':' in str(path) or any(c in str(path) for c in '\r\n')):
         raise ValueError('无法定位工程内的源码文件')
     env = os.environ.copy()
     file = binding(root, port)

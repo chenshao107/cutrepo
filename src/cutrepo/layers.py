@@ -11,6 +11,7 @@ from PIL import Image
 
 from . import locations, ui
 from .video import Video, VideoSource
+from .documents import SourceCue, SourceSequence
 
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
 FIELDS = {"x", "y", "scale", "rotation", "opacity", "visible", "locked", "z", "start", "end"}
@@ -18,10 +19,10 @@ OFFSETS = {"x", "y", "rotation"}
 
 
 def validate(values):
-    if not isinstance(values, dict) or values.keys() - {"params", "in_point", "texts"} != FIELDS:
+    if not isinstance(values, dict) or values.keys() - {"params", "in_point", "sources"} != FIELDS:
         raise ValueError("图层属性不完整")
     for key, value in values.items():
-        if key in ("params", "texts"):
+        if key in ("params", "sources"):
             ok = isinstance(value, dict)
         elif key in ("visible", "locked"):
             ok = type(value) is bool
@@ -42,7 +43,7 @@ def overrides(defaults, values):
     result = {}
     for key, value in values.items():
         base = defaults[key]
-        if key in ("params", "texts"):
+        if key in ("params", "sources"):
             value = {k: v for k, v in value.items() if v != base[k]}
             if value:
                 result[key] = value
@@ -60,7 +61,7 @@ def resolve(defaults, patch):
         raise ValueError("不支持的图层调整")
     result = defaults.copy()
     for key, value in patch.items():
-        if key in ("params", "texts"):
+        if key in ("params", "sources"):
             if not isinstance(value, dict):
                 raise ValueError("图层组件属性无效")
             value = {**defaults[key], **value}
@@ -95,49 +96,62 @@ def pose(values, sample):
 class ImageSequence:
     """Hold each still until the next cue. Preview cost depends on cues, not fps."""
     def __init__(self, source, fps, duration):
+        sequence = source if isinstance(source, SourceSequence) else None
+        if sequence:
+            source = sequence.cues
         if not source or any(type(t) not in (float, int) or not math.isfinite(t) or t < 0
                              for t in source):
             raise ValueError("图像序列的时间须为非负秒数")
         times = sorted(source)
         self.images = [source[t] for t in times]
-        self.texts = {}
+        self.sources = {}
         fields = {}
         for i, line in enumerate(self.images):
-            if isinstance(line, ui.Text):
-                if line.key in self.texts:
-                    raise ValueError(f"重复文字 ID {line.key}")
-                self.texts[line.key] = line.default
-                ref = dict(path=line.path, line=1) if line.path else locations.literal(line.default)
-                fields[str(i)] = dict(key=line.key, hint=line.hint, language=line.language, content=ref)
+            if isinstance(line, SourceCue):
+                if line.key in self.sources:
+                    raise ValueError(f"重复源码 ID {line.key}")
+                self.sources[line.key] = line.default
+                fields[str(i)] = line.describe()
         cues = [round(t * fps) for t in times]
         if cues[0] != 0 or cues[-1] >= duration or len(set(cues)) != len(cues):
             raise ValueError("图像序列须从第 0 帧开始，换图帧不能重复或超出图层")
-        self.size = None
-        self.size = self.image(0).size
+        self.size = sequence.size if sequence else None
+        if sequence:
+            gaps = [i for i, value in enumerate(self.images) if value is None]
+            if gaps:
+                blank = Image.new('RGBA', self.size)
+                for i in gaps:
+                    self.images[i] = blank
+        else:
+            self.size = self.image(0).size
         for i, image in enumerate(self.images[1:], 1):
-            if not callable(image) and not isinstance(image, ui.Text):
+            if not callable(image) and not isinstance(image, SourceCue):
                 self.image(i)
         self.meta = dict(first=0, stop=duration, cues=cues, grid=1,
                          width=self.size[0], height=self.size[1],
                          live=bool(fields) or any(callable(im) for im in self.images))
         if fields:
             self.meta["fields"] = fields
+        if sequence:
+            self.meta.update(language=sequence.language, gaps=gaps, still=len(cues) == 1)
 
-    def image(self, i, texts=None):
+    def image(self, i, sources=None):
         image = self.images[i]
-        if isinstance(image, ui.Text):
-            image = image.render((texts if texts is not None else self.texts)[image.key])
+        if isinstance(image, SourceCue):
+            image = image.render((sources if sources is not None else self.sources)[image.key])
         elif callable(image):
             image = image()
         if not isinstance(image, Image.Image) or (self.size and image.size != self.size):
             raise ValueError("图像序列的每一项须提供相同尺寸的 Pillow 图像")
         return image
 
-    def open(self, texts=None):
-        return nullcontext(texts)
+    def open(self, sources=None):
+        return nullcontext(sources)
 
     def frame(self, reader, index):
-        return self.image(bisect_right(self.meta["cues"], index) - 1, reader).convert("RGBA")
+        image = self.image(bisect_right(self.meta["cues"], index) - 1, reader)
+        # The compositor only reads the source. Avoid a full canvas copy per frame.
+        return image if image.mode == "RGBA" else image.convert("RGBA")
 
     def assets(self, dest, index):
         thumb = None
@@ -159,7 +173,6 @@ class Layer:
         self.id, self.name, self.anchor = id, name, anchor
         self.source = source
         self.definition = locations.caller()
-        self.markup = None
         self.position = position
         self.motion = motion
         self.start, self.end = start, end
@@ -176,22 +189,17 @@ class Layer:
         if isinstance(self.source, Video):
             duration = end-start if end is not None else None
             self.media = VideoSource(self.source, root, edit.fps, duration)
-        elif isinstance(self.source, dict):
+        elif isinstance(self.source, (dict, SourceSequence)):
             stop = limit if end is None else end
             self.media = ImageSequence(self.source, edit.fps, stop - start)
-            if self.media.texts:
-                defaults["texts"] = self.media.texts
+            if self.media.sources:
+                defaults["sources"] = self.media.sources
         if self.media:
             media = self.media.meta
             defaults["in_point"] = media["first"]
             end = start + media["stop"] - media["first"]
-            if self.markup:
-                media["markup"] = self.markup
-                media["html"] = self.markup == "html"
-                # A single title, like a still, has no finite source handles.
-                if len(media["cues"]) == 1:
-                    media["still"] = True
-                    media["stop"] = max(limit, media["stop"])
+            if media.get("still"):
+                media["stop"] = max(limit, media["stop"])
             width, height = self.media.size
         else:
             if isinstance(self.source, Image.Image):
@@ -282,7 +290,7 @@ class Stack:
             else:
                 layer = copy(self.items[info["index"]])
                 if layer.media and v["visible"]:
-                    reader = layer.media.open(v["texts"]) if "texts" in v else layer.media.open()
+                    reader = layer.media.open(v["sources"]) if "sources" in v else layer.media.open()
                     layer.reader = self.readers.enter_context(reader)
             if layer.motion is not None:
                 d = info["defaults"]

@@ -1,7 +1,8 @@
 """Project-relative source locations. Never evaluate source to find a declaration."""
 import ast
 from collections import defaultdict
-from functools import lru_cache
+from functools import lru_cache, partial
+from inspect import unwrap
 import json
 from pathlib import Path
 import sys
@@ -30,6 +31,9 @@ def caller():
 def function(fn):
     if fn is None:
         return None
+    while isinstance(fn, partial):
+        fn = fn.func
+    fn = unwrap(fn)
     method = getattr(fn, '__code__', None) or getattr(fn.__call__, '__code__', None)
     if method:
         return location(method.co_filename, method.co_firstlineno)

@@ -170,7 +170,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
   }
 
   // Map the editable source cues onto actual output spans, including repeated cuts.
-  function textSpans(item, v) {
+  function sourceSpans(item, v) {
     const lines = [], { cues, fields } = item.media;
     for (const [a, b] of item.spans) {
       const offset = v.in_point + nativeFrame(item, a) - v.start;
@@ -188,10 +188,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
   const sourceHost = $("cue-source");
   const sourceEditor = window.createSourceEditor?.(sourceHost, ([id, key], value) => {
     if (selection !== id || blocked || values[id].locked) return;
-    edit({ texts: { ...values[id].texts, [key]: value } });
+    edit({ sources: { ...values[id].sources, [key]: value } });
   }, () => video.pause());
 
-  function textPanel(f) {
+  function sourcePanel(f) {
     const item = selected();
     const panel = $("text-panel");
     if (panel.hidden !== !item?.lines) panel.hidden = !item?.lines;
@@ -208,8 +208,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const prev = lines[(i < 0 ? lines.length : i) - 1];
     const next = i < 0 ? null : lines[current ? i + 1 : i];
     const input = $("cue-text");
-    const text = current ? v.texts[current.key] : "";
-    const language = current?.language || item.media.markup;
+    const text = current ? v.sources[current.key] : "";
+    const language = current?.language || item.media.language;
     input.hidden = !!(current && language && sourceEditor);
     sourceHost.hidden = !input.hidden;
     if (input.hidden) {
@@ -218,14 +218,15 @@ function setupLayers({ video, seek, current, controls, changed }) {
       input.value = text;
       input.scrollTop = 0;
     }
-    input.classList.toggle("html-source", item.media.markup);
+    input.classList.toggle("multiline-source", !!language);
+    input.maxLength = language ? 65536 : 4096;
     input.disabled = !current;
     input.dataset.key = current?.key ?? "";
     const label = language ? language.toUpperCase() + " 源码" : "文字";
     $("cue-label").textContent = single ? label :
-      current ? label + " " + (i+1) + " / " + lines.length : "当前无文字";
+      current ? label + " " + (i+1) + " / " + lines.length : "当前为空白段";
     $("text-hint").textContent = current?.hint ?? "";
-    $("reset-text").disabled = !current || text === item.defaults.texts[current.key];
+    $("reset-text").disabled = !current || text === item.defaults.sources[current.key];
     $("reset-text").textContent = language ? "还原源码" : "还原本句";
     $("prev-text").hidden = $("next-text").hidden = single;
     $("prev-text").disabled = !prev;
@@ -236,7 +237,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
   const textInput = $("cue-text");
   textInput.onfocus = () => video.pause();
   textInput.onkeydown = (event) => {
-    if (event.key === "Enter" && !event.isComposing) {
+    if (event.key === "Enter" && !event.isComposing && !textInput.classList.contains("multiline-source")) {
       event.preventDefault();
       textInput.blur();
     }
@@ -250,35 +251,34 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (target?.id === selection && target.key === textInput.dataset.key) textInput.oninput();
     else {
       $("text-panel").lines = null;
-      textPanel(now());
+      sourcePanel(now());
     }
   };
   textInput.oninput = () => {
     const key = textInput.dataset.key;
     if (!key || !selection || textInput.composing) return;
-    // A cue stores a single source line. The project controls visual line breaks.
-    if (textInput.value.includes("\n"))
+    if (!textInput.classList.contains("multiline-source") && textInput.value.includes("\n"))
       textInput.value = textInput.value.replaceAll("\n", " ");
-    const texts = values[selection].texts;
-    if (texts[key] !== textInput.value)
-      edit({ texts: { ...texts, [key]: textInput.value } });
+    const sources = values[selection].sources;
+    if (sources[key] !== textInput.value)
+      edit({ sources: { ...sources, [key]: textInput.value } });
   };
   $("reset-text").onclick = () => {
     const key = textInput.dataset.key;
-    edit({ texts: { ...values[selection].texts, [key]: selected().defaults.texts[key] } });
+    edit({ sources: { ...values[selection].sources, [key]: selected().defaults.sources[key] } });
   };
 
   // Render only changed lines. Keep the previous image until its replacement decodes.
-  function syncText(item, v) {
-    item.lines = textSpans(item, v);
-    if (v.texts === item.lastTexts) return;
-    item.lastTexts = v.texts;
+  function syncSources(item, v) {
+    item.lines = sourceSpans(item, v);
+    if (v.sources === item.lastSources) return;
+    item.lastSources = v.sources;
     item.edits ??= new Map();
     for (const [index, { key }] of Object.entries(item.media.fields)) {
-      const cue = Number(index), text = v.texts[key], old = item.edits.get(cue);
+      const cue = Number(index), text = v.sources[key], old = item.edits.get(cue);
       if (old?.text === text) continue;
       clearTimeout(old?.timer);
-      if (text === item.defaults.texts[key]) {
+      if (text === item.defaults.sources[key]) {
         item.edits.delete(cue);
         continue;
       }
@@ -347,15 +347,15 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const f = now(),
       editing = video.paused && !document.fullscreenElement;
     lanes.style.setProperty("--head", pct(f));
-    textPanel(f);
+    sourcePanel(f);
     for (const item of items) {
       const v = values[item.id],
         span = item.spans.findIndex(([, end]) => f < end),
         active = span >= 0 && item.spans[span][0] <= f;
-      // A transparent gap on a higher subtitle track must not intercept a title below it.
-      const gap = active && item.media?.markup && !item.media.fields[mediaTile(
+      // Explicit gaps pass pointer events through to lower layers.
+      const gap = active && item.media?.gaps?.includes(mediaTile(
         item.media, v.in_point + nativeFrame(item, f) - v.start,
-      )];
+      ));
       item.box.hidden = !active || !v.visible || gap;
       if (span >= 0 && v.visible && item.media) paintMedia(item, f, v, span);
       if (active && item.animated) position(item, pose(item, f));
@@ -403,7 +403,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item.lane.classList.toggle("chosen", selection === item.id);
       item.lane.classList.toggle("dim", !v.visible);
       item.spans = spans(item);
-      if (item.media?.fields) syncText(item, v);
+      if (item.media?.fields) syncSources(item, v);
       item.label.textContent = item.spans.length
         ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
           " · " +
@@ -412,8 +412,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
         : "不在成片中";
       item.row.title =
         item.name +
-        (item.media?.markup
-          ? " · " + item.media.markup.toUpperCase()
+        (item.media?.language
+          ? " · " + item.media.language.toUpperCase()
           : item.media?.cues
           ? " · 图像序列"
           : item.media
@@ -553,10 +553,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
     );
     $("duplicate-layer").disabled = $("remove-png").disabled =
       dirty() || blocked;
-    $("media-panel").hidden = !item.media || (item.media.markup && item.media.cues.length === 1);
+    $("media-panel").hidden = !item.media || (item.media.still);
     if (item.media) {
       $("media-panel").querySelector("h3").textContent = item.lines
-        ? "文字序列 · " + item.lines.length + " 句"
+        ? "源码序列 · " + item.lines.length + " 段"
         : item.media.cues
         ? "图像序列 · " + item.media.cues.length + " 张"
         : "视频素材 · 静音";
@@ -629,7 +629,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     selection = item.id;
     if (frame !== undefined) seek(frame / fps);
     refresh();
-    if (item.media?.markup) $("tools").closest("aside").scrollTop = 0;
+    if (item.media?.fields) $("tools").closest("aside").scrollTop = 0;
   }
   function locate(item) {
     pick(item, item.spans[0]?.[0]);
@@ -864,8 +864,19 @@ function setupLayers({ video, seek, current, controls, changed }) {
     return true;
   }
 
+  function readStyle(style) {
+    if (!style.texts) return style;
+    const { texts, ...rest } = style;
+    return { ...rest, sources: texts };
+  }
+  function writeStyle(item) {
+    const style = values[item.id];
+    if (!item.legacy) return style;
+    const { sources, ...rest } = style;
+    return { ...rest, texts: sources };
+  }
   function accept(s) {
-    saved = s.layerValues || {};
+    saved = Object.fromEntries(Object.entries(s.layerValues || {}).map(([id, style]) => [id, readStyle(style)]));
     values = saved;
     revision = s.layerRevision;
     undo.length = redo.length = 0;
@@ -897,7 +908,16 @@ function setupLayers({ video, seek, current, controls, changed }) {
     overlay.replaceChildren();
     items = (m.layers || []).map((info, index) => {
       const item = { ...info, index };
-      if (item.media?.html) item.media.markup = "html";
+      // Older running services serve new static files alongside v1 metadata.
+      if (info.defaults.texts) {
+        item.defaults = readStyle(info.defaults);
+        item.legacy = true;
+        const media = info.media;
+        if (media.markup || media.html) {
+          const gaps = media.cues.map((_, i) => i).filter(i => !media.fields[i]);
+          item.media = {...media, language: media.markup || "html", gaps};
+        }
+      }
       const group = (item.group = el("div", "layer-item", list));
       const row = (item.row = el("button", "layer-row", group));
       row.dataset.layer = info.id;
@@ -1076,7 +1096,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const changes = Object.fromEntries(
       items
         .filter((x) => !same(values[x.id], saved[x.id]))
-        .map((x) => [x.id, values[x.id]]),
+        .map((x) => [x.id, writeStyle(x)]),
     );
     saving = true;
     block(true);

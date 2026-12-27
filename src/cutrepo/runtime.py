@@ -24,7 +24,8 @@ def build():
         edit = Timeline.for_clip(source, state=state[0])
         canvas = list(map(int, source.size))
         stack = layers.Stack(ui.layers, edit, canvas, store.root)
-        meta = dict(layers=stack.meta, controls=ui.describe(), timeline=edit.data(), canvas=canvas)
+        meta = dict(layers=stack.meta, audio=[s.prepare(edit) for s in ui.sounds],
+                    controls=ui.describe(), timeline=edit.data(), canvas=canvas)
         return Project(meta, state, store=store), source, stack
     except Exception:
         source.close()

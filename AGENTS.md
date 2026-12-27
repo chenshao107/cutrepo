@@ -59,6 +59,7 @@
 - 用 `obj = p.objects[id]` 读取图层。可编辑 `obj.transform`、`obj.timing`、`obj.appearance` 和自定义的 `obj.motion`。用 `obj.duplicate()` 创建独立实例。保留图层 ID、导入文件和用户调整。反馈的 object 也可以是图层 ID。位置和旋转保存为增量，缩放保存为倍数，时间区间保存为对应时间轴的帧号。检查 layerRevision 是否变化。首次保存后只使用 scene.json，旧版分散的文件仅作迁移输入。
 - 跟随台词的贴图使用 source，独立于主轨的贴图使用 output。需要每个副本独立调动画时，继承 ui.Motion，用 ui.Slider 声明字段，参考 main.py。motion(t) 以图层局部秒数计算位移、旋转、缩放或透明度。用 cutrepo render 核对入场、关键帧和退场，网页底片本身不包含可编辑图层。
 - 视频叠加用 `ui.video`，在脚本里用秒指定 start、end 和素材入点 in_point，长素材只声明所需片段。绿幕可用 `process=green_screen`（从 cutrepo.video 导入）。图层静音，声音单独混合。用工程帧号同时更新 start 和 end 来移动，单独修改 start 会同步修剪素材。检查切点两侧、透明边缘及字幕遮挡。
+- 需要单独试听、移动或静音的声音用 `ui.audio` 声明，避免在 `build()` 重复混入。碰撞等音效默认固定成片，跟随台词剪切或重复时用 `anchor="source"`。长素材指定 `in_point` 和 `end`。用 `p.move(id, 入帧)` 移动整条，单改 `obj.timing.start` 会修剪。用 `obj.audio` 读写音量、静音、锁定和淡入淡出。用网页试听草稿，用导出片段核对落点、叠加音量和切点。
 
 ## Git 提交
 

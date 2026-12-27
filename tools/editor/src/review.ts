@@ -112,7 +112,7 @@ function toggle() {
   if (!controls.canPlay()) return;
   if (v.paused) {
     if (loop && (v.currentTime < a || v.currentTime >= b)) seek(a);
-    v.play();
+    layers.play();
   } else v.pause();
 }
 $("play", "button").onclick = toggle;
@@ -135,7 +135,7 @@ function tick() {
 v.onended = () => {
   if (loop) {
     seek(a);
-    v.play();
+    layers.play();
   }
 };
 v.ontimeupdate = draw;
@@ -182,7 +182,7 @@ $("loop", "button").onclick = () => {
   $("loop", "button").title = loop ? "停止循环" : "循环选段";
   if (loop) {
     seek(a);
-    v.play();
+    layers.play();
   }
 };
 document.onkeydown = (e) => {
@@ -337,7 +337,7 @@ function load(s: ReadyStatus) {
     a = 0;
     b = D;
   } else b = Math.min(b, D);
-  controls.load(m.controls || [], D, m.layers?.length);
+  controls.load(m.controls || [], D, m.layers.length + (m.audio?.length ?? 0));
   layers.load(s);
   if (cuts.load(m, s.version)) {
     a = 0;

@@ -1,8 +1,12 @@
 import { $, errorMessage } from "./dom";
+import { setupAudio, setupAudioPanel, waveform } from "./audio";
 import type { Controls } from "./controls";
 import { iconButton } from "./icons";
 import { createSourceEditor } from "./editor";
 import type {
+  AudioInfo,
+  AudioStyle,
+  Metadata,
   Inspector,
   LayerInfo,
   LayerState,
@@ -19,7 +23,21 @@ import type {
 } from "./model";
 
 export type Layers = ReturnType<typeof setupLayers>;
-type Styles = Record<string, LayerStyle>;
+type Style = LayerStyle | AudioStyle;
+type Styles = Record<string, Style>;
+type Track = LayerView | SoundView;
+
+function patched<T extends Style>(style: T, patch: Partial<T>): T {
+  // Reject visual fields on sounds (and vice versa) before saving a draft.
+  if (Object.keys(patch).some((key) => !Object.hasOwn(style, key))) throw Error("轨道属性不匹配");
+  return { ...style, ...patch };
+}
+function enabled(v: Style) {
+  return "muted" in v ? !v.muted : v.visible;
+}
+function togglePatch(v: Style) {
+  return "muted" in v ? { muted: !v.muted } : { visible: !v.visible };
+}
 type Line = SourceField & { start: number; end: number };
 const properties = [
   "start",
@@ -45,7 +63,7 @@ interface Edit {
   image?: HTMLImageElement;
   timer?: number;
 }
-interface LayerView extends LayerInfo {
+interface Row {
   index: number;
   group: HTMLElement;
   row: HTMLButtonElement;
@@ -53,24 +71,28 @@ interface LayerView extends LayerInfo {
   lock: HTMLButtonElement;
   label: HTMLElement;
   lane: HTMLElement;
-  box: HTMLElement;
-  img: HTMLImageElement | HTMLCanvasElement;
-  prefix: string;
-  legacy: boolean;
   spans: Span[];
   last?: string;
-  drawn?: number;
-  displayed?: HTMLImageElement;
-  lines?: Line[];
-  lastSources?: Sources;
-  edits?: Map<number, Edit>;
-  samples?: Motion | null;
-  requested?: LayerStyle["params"];
-  timer?: number;
-  pending?: boolean;
 }
+type SoundView = AudioInfo & Row;
+type LayerView = LayerInfo &
+  Row & {
+    box: HTMLElement;
+    img: HTMLImageElement | HTMLCanvasElement;
+    prefix: string;
+    legacy: boolean;
+    drawn?: number;
+    displayed?: HTMLImageElement;
+    lines?: Line[];
+    lastSources?: Sources;
+    edits?: Map<number, Edit>;
+    samples?: Motion | null;
+    requested?: LayerStyle["params"];
+    timer?: number;
+    pending?: boolean;
+  };
 interface Drag {
-  item: LayerView;
+  item: Track;
   op: string;
   span?: Span;
   points: number[];
@@ -95,7 +117,10 @@ export function setupLayers({
   let motion: Record<string, Motion> = {};
   const undo: Styles[] = [],
     redo: Styles[] = [];
-  let items: LayerView[] = [],
+  const sound = setupAudio(video);
+  const audioPanel = setupAudioPanel(edit);
+  let audioClock: Metadata["audioClock"];
+  let items: Track[] = [],
     values: Styles = {},
     saved: Styles = {},
     revision = "",
@@ -119,9 +144,16 @@ export function setupLayers({
   const round = (x: number) => Math.round(x * 1000) / 1000;
   const pct = (f: number) => (100 * f) / total + "%";
   const now = () => clamp(Math.floor(video.currentTime * fps + 1e-3), 0, total - 1);
+  function visualStyle(item: LayerView) {
+    const v = values[item.id];
+    if ("muted" in v) throw Error("音频没有画面属性");
+    return v;
+  }
   const order = () =>
-    [...items].sort((a, b) => values[a.id].z - values[b.id].z || a.index - b.index);
-  const limit = (item: LayerInfo) => (item.anchor === "source" ? geometry.frames : total);
+    items
+      .filter((i): i is LayerView => i.kind !== "audio")
+      .sort((a, b) => visualStyle(a).z - visualStyle(b).z || a.index - b.index);
+  const limit = (item: Track) => (item.anchor === "source" ? geometry.frames : total);
   const el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls: string, parent: HTMLElement) => {
     const node = document.createElement(tag);
     node.className = cls;
@@ -130,7 +162,7 @@ export function setupLayers({
   };
 
   // Source spans may appear several times, or disappear after trimming.
-  function spans(item: LayerInfo): Span[] {
+  function spans(item: Track): Span[] {
     const { start, end } = values[item.id];
     if (item.anchor === "output") return start < total ? [[start, Math.min(end, total)]] : [];
     return parts.flatMap(({ a, b, offset }) => {
@@ -156,7 +188,7 @@ export function setupLayers({
   document.addEventListener("fullscreenchange", paint);
 
   function pose(item: LayerView, f: number) {
-    const base = values[item.id];
+    const base = visualStyle(item);
     if (!item.animated) return base;
     const samples = item.samples ?? motion[item.prototype];
     if (!samples) return base;
@@ -286,8 +318,16 @@ export function setupLayers({
   function sourcePanel(f: number) {
     const item = selected();
     const panel = $("text-panel");
-    if (panel.hidden !== !item?.lines) panel.hidden = !item?.lines;
-    if (!item?.lines || !item.media?.fields || !item.media.cues || !item.defaults.sources) return;
+    const hidden = item?.kind === "audio" || !item?.lines;
+    if (panel.hidden !== hidden) panel.hidden = hidden;
+    if (
+      item?.kind === "audio" ||
+      !item?.lines ||
+      !item.media?.fields ||
+      !item.media.cues ||
+      !item.defaults.sources
+    )
+      return;
     const lines = item.lines,
       v = values[item.id];
     const i = lines.findIndex((line) => f < line.end);
@@ -366,7 +406,7 @@ export function setupLayers({
   $("reset-text", "button").onclick = () => {
     const key = textInput.dataset.key;
     const item = selected();
-    if (!item?.defaults.sources || !key) return;
+    if (item?.kind === "audio" || !item?.defaults.sources || !key) return;
     edit({ sources: { ...values[item.id].sources, [key]: item.defaults.sources[key] } });
   };
 
@@ -418,7 +458,7 @@ export function setupLayers({
       }, 100);
     }
   }
-  function trim(item: LayerView, v: LayerStyle, edge: "start" | "end", target: number) {
+  function trim(item: Track, v: Style, edge: "start" | "end", target: number) {
     const bounded = item.media && !item.media.still ? item.media : null;
     const origin = v.in_point ?? 0;
     if (edge === "start") {
@@ -454,6 +494,8 @@ export function setupLayers({
       const v = values[item.id],
         span = item.spans.findIndex(([, end]) => f < end),
         active = span >= 0 && item.spans[span][0] <= f;
+      item.row.classList.toggle("active", active);
+      if (item.kind === "audio" || "muted" in v) continue;
       // Explicit gaps pass pointer events through to lower layers.
       const gap =
         active &&
@@ -467,24 +509,32 @@ export function setupLayers({
         "chosen",
         editing && item.id === selection && !v.locked && !blocked,
       );
-      item.row.classList.toggle("active", active);
       item.box.style.pointerEvents = v.locked || blocked || !editing ? "none" : "auto";
     }
   }
-  function toggles(eye: HTMLButtonElement, lock: HTMLButtonElement, v: LayerStyle, name?: string) {
+  function toggles(eye: HTMLButtonElement, lock: HTMLButtonElement, v: Style, name?: string) {
     const target = name ? " · " + name : "";
-    iconButton(
-      eye,
-      v.visible ? "eye" : "eye-off",
-      "显示图层" + target,
-      (v.locked ? "请先解锁图层" : v.visible ? "隐藏图层" : "显示图层") + target,
-      v.visible,
-    );
+    if ("muted" in v) {
+      iconButton(
+        eye,
+        v.muted ? "muted" : "volume",
+        "音频开关" + target,
+        (v.locked ? "请先解锁" : v.muted ? "取消静音" : "静音") + target,
+        !v.muted,
+      );
+    } else
+      iconButton(
+        eye,
+        v.visible ? "eye" : "eye-off",
+        "显示图层" + target,
+        (v.locked ? "请先解锁图层" : v.visible ? "隐藏图层" : "显示图层") + target,
+        v.visible,
+      );
     iconButton(
       lock,
       v.locked ? "lock" : "unlock",
-      "锁定图层" + target,
-      (v.locked ? "解锁图层" : "锁定图层") + target,
+      ("muted" in v ? "锁定音频" : "锁定图层") + target,
+      (v.locked ? "解锁" : "锁定") + target,
       v.locked,
     );
     eye.disabled = blocked || v.locked;
@@ -492,20 +542,25 @@ export function setupLayers({
   }
 
   function layout() {
-    const sorted = order();
-    sorted.forEach((item, i) => {
+    const tracks = [...order(), ...items.filter((i) => i.kind === "audio")];
+    const sounds: Record<string, AudioStyle> = {};
+    tracks.forEach((item, i) => {
       const v = values[item.id];
-      const style = item.box.style;
-      style.zIndex = String(i + 1);
-      if (!item.animated) position(item, v);
-      item.lane.style.order = item.group.style.order = String(-i);
+      if (item.kind === "audio" && "muted" in v) {
+        sounds[item.id] = v;
+        item.lane.style.order = item.group.style.order = String(i + 1);
+      } else if (item.kind !== "audio" && !("muted" in v)) {
+        item.box.style.zIndex = String(i + 1);
+        if (!item.animated) position(item, v);
+        item.lane.style.order = item.group.style.order = String(-i);
+      }
       toggles(item.eye, item.lock, v, item.name);
       item.row.setAttribute("aria-pressed", String(selection === item.id));
       item.row.classList.toggle("modified", !same(v, saved[item.id]));
       item.lane.classList.toggle("chosen", selection === item.id);
-      item.lane.classList.toggle("dim", !v.visible);
+      item.lane.classList.toggle("dim", !enabled(v));
       item.spans = spans(item);
-      if (item.media?.fields) syncSources(item, v);
+      if (item.kind !== "audio" && item.media?.fields) syncSources(item, visualStyle(item));
       item.label.textContent = item.spans.length
         ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
           " · " +
@@ -514,21 +569,25 @@ export function setupLayers({
         : "不在成片中";
       item.row.title =
         item.name +
-        (item.media?.language
-          ? " · " + item.media.language.toUpperCase()
-          : item.media?.cues
-            ? " · 图像序列"
-            : item.media
-              ? " · 视频"
-              : " · 图片") +
+        (item.kind === "audio"
+          ? " · 音频"
+          : item.media?.language
+            ? " · " + item.media.language.toUpperCase()
+            : item.media?.cues
+              ? " · 图像序列"
+              : item.media
+                ? " · 视频"
+                : " · 图片") +
         " · " +
         item.label.textContent;
-      const key = JSON.stringify(item.spans);
+      const key = JSON.stringify([item.spans, v.in_point]);
       if (key === item.last) return;
       item.last = key;
       item.lane.replaceChildren();
       for (const [a, b] of item.spans) {
         const bar = el("button", "layer-clip", item.lane);
+        if (item.kind === "audio" && "muted" in v)
+          waveform(bar, item, v, [a, b], nativeFrame(item, a) - v.start);
         bar.style.left = pct(a);
         bar.style.width = pct(b - a);
         bar.title = item.name + "  " + (a / fps).toFixed(2) + " – " + (b / fps).toFixed(2) + " s";
@@ -546,6 +605,7 @@ export function setupLayers({
         };
       }
     });
+    sound.update(version, revision, sounds, audioClock, total / fps);
     paint();
   }
 
@@ -596,7 +656,7 @@ export function setupLayers({
   // undo or project reload. A parameter never re-encodes video.
   function sampleChanged() {
     for (const item of items) {
-      if (!item.component) continue;
+      if (item.kind === "audio" || !item.component) continue;
       const params = values[item.id].params;
       if (same(params, item.requested)) continue;
       item.requested = params;
@@ -637,11 +697,14 @@ export function setupLayers({
     $("layer-inspector").hidden = !item;
     $("no-selection").hidden = !!item || !!controls.selected();
     $("layer-commit").hidden = !dirty();
+    $("layer-save").textContent = items.some((i) => i.kind === "audio") ? "保存调整" : "保存图层";
     $("layer-save", "button").disabled =
       saving ||
       conflict ||
       items.some(
-        (i) => i.pending || (i.edits && [...i.edits.values()].some((line) => line.pending)),
+        (i) =>
+          i.kind !== "audio" &&
+          (i.pending || (i.edits && [...i.edits.values()].some((line) => line.pending))),
       );
     $("layer-discard", "button").disabled = saving;
     $("layer-undo", "button").disabled = blocked || !undo.length;
@@ -650,34 +713,46 @@ export function setupLayers({
     $("inspector").inert = dirty();
     if (!item) return;
     const v = values[item.id];
+    const isAudio = item.kind === "audio";
+    $("audio-panel").hidden = !isAudio;
+    $("visual-panel").hidden = isAudio;
+    for (const id of ["center-layer", "raise", "lower"]) $(id).hidden = isAudio;
     $("layer-title").textContent = item.name;
+    iconButton($("duplicate-layer", "button"), "copy", isAudio ? "复制音频" : "复制图层");
+    iconButton($("remove-png", "button"), "trash", isAudio ? "移除音频" : "移除图层");
     iconButton(
       $("layer-reset", "button"),
       "restore",
-      item.imported ? "恢复导入设置" : "恢复脚本默认值",
+      item.kind !== "audio" && item.imported ? "恢复导入设置" : "恢复脚本默认值",
     );
     $("duplicate-layer", "button").disabled = $("remove-png", "button").disabled =
       dirty() || blocked;
     $("media-panel").hidden = !item.media || !!item.media.still;
     if (item.media) {
-      $("media-panel").querySelector("h3")!.textContent = item.lines
-        ? "源码序列 · " + item.lines.length + " 段"
-        : item.media.cues
-          ? "图像序列 · " + item.media.cues.length + " 张"
-          : "视频素材 · 静音";
+      $("media-panel").querySelector("h3")!.textContent = isAudio
+        ? "音频素材"
+        : item.lines
+          ? "源码序列 · " + item.lines.length + " 段"
+          : item.media.cues
+            ? "图像序列 · " + item.media.cues.length + " 张"
+            : "视频素材 · 静音";
       const input = $("media-in", "input");
       input.min = String(item.media.first);
       input.max = String(item.media.stop - (v.end - v.start));
       if (input !== document.activeElement || drag) input.valueAsNumber = v.in_point ?? 0;
       $("media-out", "input").valueAsNumber = (v.in_point ?? 0) + v.end - v.start;
     }
-    motionPanel(item, v);
+    if (item.kind === "audio" && "muted" in v) {
+      $("motion-panel").hidden = true;
+      audioPanel(item, v);
+      $("audio-play", "button").disabled = !item.spans.length;
+    } else if (item.kind !== "audio" && !("muted" in v)) motionPanel(item, v);
     $("layer-anchor").textContent =
       (item.anchor === "source" ? "原工程" : "成片") +
       "帧 · " +
       fps +
       " FPS" +
-      (item.animated ? " · Python 动画" : "");
+      (item.kind !== "audio" && item.animated ? " · Python 动画" : "");
     $("layer-props", "fieldset").disabled = v.locked || blocked;
     sourceHost.inert = v.locked || blocked;
     toggles($("layer-visible", "button"), $("layer-lock", "button"), v);
@@ -689,10 +764,12 @@ export function setupLayers({
     $("raise", "button").disabled = sorted.at(-1) === item;
     $("lower", "button").disabled = sorted[0] === item;
     for (const { input, key: k } of inputs) {
-      if (input !== document.activeElement || drag)
+      if (input === document.activeElement && !drag) continue;
+      if (k === "start" || k === "end") input.valueAsNumber = v[k];
+      else if (!("muted" in v))
         input.valueAsNumber = round(v[k] * (["scale", "opacity"].includes(k) ? 100 : 1));
     }
-    $("alpha-value").textContent = Math.round(100 * v.opacity) + "%";
+    if (!("muted" in v)) $("alpha-value").textContent = Math.round(100 * v.opacity) + "%";
   }
   function update() {
     if (!items.length) return;
@@ -722,16 +799,16 @@ export function setupLayers({
     layout();
     panel();
   }
-  function pick(item: LayerView, frame?: number) {
+  function pick(item: Track, frame?: number) {
     if (blocked) return;
     video.pause();
     controls.clear();
     selection = item.id;
     if (frame !== undefined) seek(frame / fps);
     refresh();
-    if (item.media?.fields) $("tools").closest("aside")!.scrollTop = 0;
+    if (item.kind === "audio" || item.media?.fields) $("tools").closest("aside")!.scrollTop = 0;
   }
-  function locate(item: LayerView) {
+  function locate(item: Track) {
     pick(item, item.spans[0]?.[0]);
   }
   function history(from: Styles[], to: Styles[]) {
@@ -747,18 +824,18 @@ export function setupLayers({
     redo.length = 0;
     $("layer-message").textContent = "";
   }
-  function edit(patch: Partial<LayerStyle>, id = selection) {
+  function edit(patch: Partial<Style>, id = selection) {
     if (blocked || !id || drag) return;
     const v = values[id];
     if (v.locked && patch.locked !== false) return;
     const old = values;
-    values = { ...values, [id]: { ...v, ...patch } };
+    values = { ...values, [id]: patched<Style>(v, patch) };
     record(old);
     refresh();
   }
   function reorder(direction: number) {
     const item = selected();
-    if (!item) return;
+    if (!item || item.kind === "audio") return;
     const list = order(),
       i = list.indexOf(item),
       j = i + direction;
@@ -800,21 +877,27 @@ export function setupLayers({
     clear();
     changed();
   };
-  function withSelection(action: (item: LayerView, style: LayerStyle) => void) {
+  function withSelection(action: (item: Track, style: Style) => void) {
     return () => {
       const item = selected();
       if (item) action(item, values[item.id]);
     };
   }
   $("layer-locate", "button").onclick = withSelection(locate);
-  $("layer-visible", "button").onclick = withSelection((_, v) => edit({ visible: !v.visible }));
+  $("layer-visible", "button").onclick = withSelection((_, v) => edit(togglePatch(v)));
+  $("audio-play", "button").onclick = withSelection((item) => {
+    if (item.kind !== "audio" || !item.spans.length || !controls.canPlay()) return;
+    video.pause();
+    seek(item.spans[0][0] / fps);
+    sound.play();
+  });
   $("layer-lock", "button").onclick = withSelection((_, v) => edit({ locked: !v.locked }));
   $("layer-reset", "button").onclick = withSelection((item) => edit(item.defaults));
   $("magnet", "button").onclick = () => {
     $("magnet", "button").setAttribute("aria-pressed", String((snap = !snap)));
   };
 
-  function begin(e: PointerEvent, item: LayerView, op: string, span?: Span) {
+  function begin(e: PointerEvent, item: Track, op: string, span?: Span) {
     if (e.button !== 0 || blocked || drag) return;
     e.preventDefault();
     const frame = now(),
@@ -823,7 +906,7 @@ export function setupLayers({
     if (v.locked || (!span && (e.ctrlKey || e.metaKey))) return;
     const rect = overlay.getBoundingClientRect(),
       ratio = W / rect.width;
-    const at = pose(item, now());
+    const at = item.kind === "audio" ? { x: 0, y: 0 } : pose(item, now());
     const cx = rect.left + at.x / ratio,
       cy = rect.top + at.y / ratio;
     const points = [
@@ -887,6 +970,7 @@ export function setupLayers({
       dy = e.clientY - y;
     let patch: Partial<LayerStyle>;
     if (span) patch = timeShift(e, dx, drag, span);
+    else if ("muted" in v) return;
     else if (op === "scale") {
       const factor =
         Math.hypot(e.clientX - cx, e.clientY - cy) / Math.max(1, Math.hypot(x - cx, y - cy));
@@ -904,7 +988,7 @@ export function setupLayers({
       }
       patch = { x: px, y: py };
     }
-    values = { ...old, [item.id]: { ...v, ...patch } };
+    values = { ...old, [item.id]: patched<Style>(v, patch) };
     layout();
     panel();
   }
@@ -944,7 +1028,12 @@ export function setupLayers({
         v = values[selection];
       const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
       const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
-      edit({ x: v.x + dx * step, y: v.y + dy * step });
+      if ("muted" in v) {
+        const item = selected();
+        if (!item || !dx) return false;
+        const delta = clamp(dx * step, -v.start, Math.max(0, limit(item) - v.end));
+        edit({ start: v.start + delta, end: v.end + delta });
+      } else edit({ x: v.x + dx * step, y: v.y + dy * step });
     } else return false;
     e.preventDefault();
     return true;
@@ -955,15 +1044,18 @@ export function setupLayers({
     const { texts, ...rest } = style;
     return { ...rest, sources: texts };
   }
-  function writeStyle(item: LayerView): WireStyle {
+  function writeStyle(item: Track): WireStyle | AudioStyle {
     const style = values[item.id];
-    if (!item.legacy) return style;
+    if (item.kind === "audio" || !item.legacy) return style;
     const { sources, ...rest } = style;
     return { ...rest, texts: sources };
   }
   function accept(s: LayerState) {
     saved = Object.fromEntries(
-      Object.entries(s.layerValues || {}).map(([id, style]) => [id, readStyle(style)]),
+      Object.entries(s.layerValues || {}).map(([id, style]) => [
+        id,
+        "muted" in style ? style : readStyle(style),
+      ]),
     );
     values = saved;
     revision = s.layerRevision;
@@ -981,6 +1073,7 @@ export function setupLayers({
       sheets.clear();
     }
     version = s.version;
+    audioClock = m.audioClock;
     geometry = m.timeline;
     [W, H] = m.canvas || m.size;
     fps = m.fps;
@@ -994,14 +1087,43 @@ export function setupLayers({
     list.replaceChildren();
     lanes.replaceChildren();
     overlay.replaceChildren();
-    items = (m.layers || []).map((info, index) => {
+    items = [...m.layers, ...(m.audio ?? [])].map((info, index): Track => {
       const group = el("div", "layer-item", list);
       const row = el("button", "layer-row", group);
       row.dataset.layer = info.id;
-      const thumb = el("img", "", row);
-      thumb.alt = "";
       const desc = el("span", "", row);
       el("strong", "", desc).textContent = info.name;
+      const common: Row = {
+        index,
+        group,
+        row,
+        spans: [],
+        label: el("small", "", desc),
+        eye: el("button", "quick-eye", group),
+        lock: el("button", "quick-lock", group),
+        lane: el("div", "layer-lane", lanes),
+      };
+      common.lane.dataset.layer = info.id;
+      common.eye.onclick = () => edit(togglePatch(values[info.id]), info.id);
+      common.lock.onclick = () => edit({ locked: !values[info.id].locked }, info.id);
+      function bind(item: Track) {
+        row.onclick = () =>
+          pick(
+            item,
+            item.spans.some(([a, b]) => a <= now() && now() < b) ? undefined : item.spans[0]?.[0],
+          );
+        return item;
+      }
+      if (info.kind === "audio") {
+        common.lane.classList.add("sound-lane");
+        const emblem = el("i", "wave-icon", row);
+        emblem.setAttribute("aria-hidden", "true");
+        row.prepend(emblem);
+        return bind({ ...info, ...common });
+      }
+      const thumb = el("img", "", row);
+      thumb.alt = "";
+      row.prepend(thumb);
       const box = el("div", "sticker", overlay);
       box.dataset.layer = info.id;
       const prefix = "./" + s.version + "." + info.index;
@@ -1020,17 +1142,10 @@ export function setupLayers({
       }
       const item: LayerView = {
         ...info,
-        index,
-        group,
-        row,
+        ...common,
         box,
         prefix,
         img,
-        spans: [],
-        label: el("small", "", desc),
-        eye: el("button", "quick-eye", group),
-        lock: el("button", "quick-lock", group),
-        lane: el("div", "layer-lane", lanes),
         defaults: readStyle(info.defaults),
         legacy: !!info.defaults.texts,
       };
@@ -1040,8 +1155,6 @@ export function setupLayers({
         const gaps = media.cues.map((_, i) => i).filter((i) => !media.fields?.[i]);
         item.media = { ...media, language: media.markup || "html", gaps };
       }
-      item.eye.onclick = () => edit({ visible: !values[item.id].visible }, item.id);
-      item.lock.onclick = () => edit({ locked: !values[item.id].locked }, item.id);
       for (const pos of ["nw", "ne", "sw", "se", "turn"]) {
         const handle = el("i", pos, box);
         handle.dataset.op = pos === "turn" ? "rotation" : "scale";
@@ -1049,18 +1162,12 @@ export function setupLayers({
       }
       box.onpointerdown = (e) =>
         begin(e, item, (e.target instanceof HTMLElement && e.target.dataset.op) || "move");
-      row.onclick = () =>
-        pick(
-          item,
-          item.spans.some(([a, b]) => a <= now() && now() < b) ? undefined : item.spans[0]?.[0],
-        );
-      item.lane.dataset.layer = item.id;
-      return item;
+      return bind(item);
     });
     $("tools").hidden = $("hierarchy").hidden = !m.controls.length && !items.length;
     overlay.classList.toggle(
       "live-composite",
-      items.some((item) => item.media?.live),
+      items.some((item) => item.kind !== "audio" && item.media?.live),
     );
     if (!selected()) selection = null;
     $("layer-tools").hidden = $("layer-library").hidden = $("layer-tracks").hidden = !items.length;
@@ -1099,7 +1206,7 @@ export function setupLayers({
     video.pause();
     saving = true;
     block(true);
-    $("png-message").textContent = "更新贴图…";
+    $("png-message").textContent = "更新轨道…";
     try {
       const response = await fetch("./stickers", {
         method: "POST",
@@ -1164,7 +1271,7 @@ export function setupLayers({
   $("duplicate-layer", "button").onclick = () =>
     selection && changeCatalog({ duplicate: selection });
   $("remove-png", "button").onclick = () => {
-    if (selection && confirm("移除当前图层？素材和其他实例会保留。"))
+    if (selection && confirm("移除当前对象？素材和其他实例会保留。"))
       changeCatalog({ remove: selection });
   };
 
@@ -1187,7 +1294,7 @@ export function setupLayers({
         body: JSON.stringify({ version, revision, values: changes }),
       });
       if (!r.ok)
-        throw Error(r.status === 409 ? "工程已变更，请核对版本。" : "无法保存，请检查图层属性。");
+        throw Error(r.status === 409 ? "工程已变更，请核对版本。" : "无法保存，请检查轨道属性。");
       const data: LayerState = await r.json();
       accept(data);
     } catch (e) {
@@ -1205,6 +1312,7 @@ export function setupLayers({
     }
   });
   return {
+    play: sound.play,
     load,
     status,
     block,
@@ -1215,7 +1323,10 @@ export function setupLayers({
     dirty,
     stale,
     selected: () => selection,
-    cue: () => (selected()?.lines ? displayedField?.key : undefined),
+    cue: () => {
+      const item = selected();
+      return item?.kind !== "audio" && item?.lines ? displayedField?.key : undefined;
+    },
     revision: () => revision,
   };
 }

@@ -307,7 +307,7 @@
       </div>
       <div id="objects"></div>
       <div id="layer-library" hidden>
-        <div class="row"><h3>图层</h3><small id="layer-count" class="right"></small></div>
+        <div class="row"><h3>图层与音频</h3><small id="layer-count" class="right"></small></div>
         <div id="layer-list"></div>
       </div>
       <p id="empty" class="muted" hidden>
@@ -332,6 +332,7 @@
           <button class="right" id="mute" data-icon="volume" aria-pressed="false">静音</button>
           <button id="full" data-icon="full">全屏</button>
         </nav>
+        <small id="audio-message" role="alert"></small>
         <div class="timeline">
           <div id="ruler" title="单击定位，拖动选段">
             <div id="area"></div>
@@ -437,13 +438,24 @@
                 <button id="reset-text" class="right">还原本句</button>
               </div>
             </section>
-            <div class="layer-grid">
-              <label>中心 X<input type="number" data-prop="x" /></label>
-              <label>中心 Y<input type="number" data-prop="y" /></label>
-              <label>缩放 %<input type="number" data-prop="scale" min=".1" max="10000" step=".1" /></label>
-              <label>旋转 °<input type="number" data-prop="rotation" step=".1" /></label>
-            </div>
-            <label class="alpha-row">透明度<input type="range" data-prop="opacity" min="0" max="100" /><output id="alpha-value"></output></label>
+            <section id="audio-panel" hidden>
+              <small id="audio-file"></small>
+              <label class="alpha-row">音量<input type="range" id="audio-volume" min="0" max="400" step="1"/><output id="audio-value"></output></label>
+              <div class="layer-grid">
+                <label>淡入（秒）<input id="fade_in" type="number" min="0" step="any"></label>
+                <label>淡出（秒）<input id="fade_out" type="number" min="0" step="any"></label>
+              </div>
+              <button id="audio-play" type="button">从入点试听</button>
+            </section>
+            <section id="visual-panel">
+              <div class="layer-grid">
+                <label>中心 X<input type="number" data-prop="x" /></label>
+                <label>中心 Y<input type="number" data-prop="y" /></label>
+                <label>缩放 %<input type="number" data-prop="scale" min=".1" max="10000" step=".1" /></label>
+                <label>旋转 °<input type="number" data-prop="rotation" step=".1" /></label>
+              </div>
+              <label class="alpha-row">透明度<input type="range" data-prop="opacity" min="0" max="100" /><output id="alpha-value"></output></label>
+            </section>
             <div class="row layer-bar">
               <button id="center-layer" data-icon="center">居中</button>
               <button id="raise" data-icon="raise">上移一层</button>

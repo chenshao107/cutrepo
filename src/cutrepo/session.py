@@ -6,7 +6,7 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
-from . import documents, scene, timeline, ui
+from . import audio, documents, scene, timeline, ui
 from .project import Project
 from .worker import Worker, terminate
 
@@ -34,6 +34,7 @@ class Session:
         self.store = scene.Store(root)
         self.store.cache.mkdir(exist_ok=True)
         self.worker = Worker(root)
+        self.decode_audio = audio.decoder()
         self.status = dict(busy=True, error=None)
         self.job = None
         self.playhead = None
@@ -110,6 +111,7 @@ class Session:
                     if self.closed.is_set():
                         return
                     self.worker.reload(version, bool(meta["controls"]) or any(i.get("component") for i in meta["layers"]))
+                    self.decode_audio = audio.decoder()
                     status.update(version=version, meta=meta, busy=False, plate=now[0])
                 for old in sorted(self.store.cache.glob('[0-9]*.mp4'))[:-2]:
                     for image in self.store.cache.glob(old.stem + '.*.png'):

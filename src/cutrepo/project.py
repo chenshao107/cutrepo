@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 import uuid
 
-from . import layers, locations
+from . import audio, layers, locations
 from . import scene
 from .timeline import Timeline
 from . import ui
@@ -107,7 +107,8 @@ class Project:
         return obj
 
     def _index(self):
-        self.objects, self.layers, self.values = {}, [], {}
+        self.objects, self.layers, self.audio, self.values = {}, [], [], {}
+        self._tracks = {}
         for key in self.timeline.ids:
             obj = self._register(key, 'clip', key)
             obj.components['timing'] = Component(
@@ -137,17 +138,17 @@ class Project:
                     or not (self.store.stickers / (item['id']+'.png')).is_file()):
                 raise ValueError(f'贴图不存在 {item["id"]}')
         prototypes = {}
-        for info in self._meta['layers'] + self._data['images']:
+        for info in self._meta['layers'] + self._data['images'] + self._meta.get('audio', []):
             key = info['id']
             if key in prototypes:
                 raise ValueError(f'重复图层 {key}')
             prototypes[key] = info
             if key not in self._data['removed']:
-                self._layer(info, key, info['name'])
+                self._track(info, key, info['name'])
         for key, ref in self._data['copies'].items():
             if ref['prototype'] not in prototypes:
                 raise ValueError(f'{key} 缺少原型 {ref["prototype"]}，请恢复脚本定义')
-            self._layer(prototypes[ref['prototype']], key, ref['name'])
+            self._track(prototypes[ref['prototype']], key, ref['name'])
 
     def sources(self, key, *, cue=None, text=None):
         """Resolve a saved instance, not the browser's path or an unsaved draft."""
@@ -171,10 +172,10 @@ class Project:
                 ref = locations.json_field(self.store.root / name, keys)
             add(role, ref)
 
-        if obj.kind == 'layer':
-            item = next(i for i in self.layers if i['id'] == key)
+        if obj.kind in ('layer', 'audio'):
+            item = self._tracks[key]
             patch = self._data['overrides'].get(key, {})
-            if cue is not None:
+            if cue is not None and obj.kind == 'layer':
                 fields = item['media']['fields']
                 field = next(f for f in fields.values() if f['key'] == cue)
                 if cue in patch.get('texts', {}):
@@ -197,17 +198,27 @@ class Project:
                 add('定义', spec['object'].get('definition') or spec.get('definition'))
         return refs
 
-    def _layer(self, info, key, name):
+    def _track(self, info, key, name):
         item = dict(info, prototype=info['id'], id=key, name=name)
-        obj = self._register(key, 'layer', name, prototype=item['prototype'], anchor=item['anchor'],
+        self._tracks[key] = item
+        sound = item.get('kind') == 'audio'
+        obj = self._register(key, 'audio' if sound else 'layer', name,
+                             prototype=item['prototype'], anchor=item['anchor'],
                              script=item['component']['name'] if item.get('component') else None)
-        self.layers.append(item)
-        style = layers.resolve(info['defaults'], scene.decode_layer(self._data['overrides'].get(key, {})))
+        patch = scene.decode_layer(self._data['overrides'].get(key, {}))
+        if sound:
+            self.audio.append(item)
+            style = {**info['defaults'], **patch}
+            groups = dict(audio=audio.FIELDS)
+        else:
+            self.layers.append(item)
+            style = layers.resolve(info['defaults'], patch)
+            groups = dict(transform=('x', 'y', 'rotation', 'scale'),
+                          appearance=('opacity', 'visible', 'locked', 'z'))
         self._check(item, style)
         self.values[key] = style
-        for group, fields in dict(transform=('x', 'y', 'rotation', 'scale'),
-                                  timing=('start', 'end', 'in_point') if item.get('media') else ('start', 'end'),
-                                  appearance=('opacity', 'visible', 'locked', 'z')).items():
+        groups['timing'] = ('start', 'end', 'in_point') if item.get('media') else ('start', 'end')
+        for group, fields in groups.items():
             obj.components[group] = Component(
                 lambda fields=fields: {k: self.values[key][k] for k in fields},
                 lambda field, value: self.update(key, **{field: value}))
@@ -222,6 +233,8 @@ class Project:
 
     @staticmethod
     def _check(item, style):
+        if item.get('kind') == 'audio':
+            return audio.validate(item, style)
         layers.validate(style)
         if 'sources' in style:
             if style['sources'].keys() != item['defaults'].get('sources', {}).keys() or not style['sources']:
@@ -242,7 +255,7 @@ class Project:
     def update(self, key, **changes):
         if key not in self.values:
             raise KeyError(key)
-        item = next(i for i in self.layers if i['id'] == key)
+        item = self._tracks[key]
         old = self.values[key]
         changes = scene.decode_layer(changes)
         # Trim the head without changing the displayed source frame at the playhead.
@@ -255,11 +268,21 @@ class Project:
         style = dict(old, **changes)
         self._check(item, style)
         self.values[key] = style
-        patch = layers.overrides(item['defaults'], style)
+        if item.get('kind') == 'audio':
+            patch = {k: v for k, v in style.items() if item['defaults'][k] != v}
+        else:
+            patch = layers.overrides(item['defaults'], style)
         if patch:
             self._data['overrides'][key] = scene.encode_layer(patch)
         else:
             self._data['overrides'].pop(key, None)
+
+    def move(self, key, start):
+        """Move an entire overlay or sound to an anchor frame, preserving its trim."""
+        if type(start) is not int:
+            raise ValueError('入帧须为整数')
+        values = self.values[key]
+        self.update(key, start=start, end=start + values['end'] - values['start'])
 
     def reset(self, key):
         if key in self.values:
@@ -307,7 +330,7 @@ class Project:
     def add_image(self, raw, name, anchor='output', start=0):
         item = layers.import_png(raw, name, anchor, start,
                                  dict(self._meta, timeline=self.timeline.data()), self.store.stickers)
-        item['defaults']['z'] = max((v['z'] for v in self.values.values()), default=0) + 1
+        item['defaults']['z'] = max((self.values[i['id']]['z'] for i in self.layers), default=0) + 1
         self._data['images'].append(item)
         self._index()
         return self.objects[item['id']]
@@ -316,9 +339,9 @@ class Project:
         obj = self.objects[key]
         if obj.kind == 'clip':
             return self.edit('duplicate', id=key)
-        if obj.kind != 'layer':
+        if obj.kind not in ('layer', 'audio'):
             raise ValueError('build() 中的全局效果没有独立的渲染实例')
-        clone = 'layer_' + uuid.uuid4().hex
+        clone = obj.kind + '_' + uuid.uuid4().hex
         self._data['copies'][clone] = dict(prototype=obj.prototype, name=obj.name + ' · 副本')
         if key in self._data['overrides']:
             self._data['overrides'][clone] = deepcopy(self._data['overrides'][key])
@@ -329,7 +352,7 @@ class Project:
         obj = self.objects[key]
         if obj.kind == 'clip':
             return self.edit('delete', id=key)
-        if obj.kind != 'layer':
+        if obj.kind not in ('layer', 'audio'):
             raise ValueError('请在脚本中移除全局效果')
         if key in self._data['copies']:
             del self._data['copies'][key]

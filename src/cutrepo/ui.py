@@ -142,6 +142,7 @@ def select(key, label, options, default):
 
 
 layers = []
+sounds = []
 
 
 def source(key, label, default, *, language='text'):
@@ -157,13 +158,30 @@ def validate_text(value, language=None):
     return validate_source(value, language)
 
 
+def _check_track(id, name):
+    if not isinstance(id, str) or not id.strip() or id in _object_ids:
+        raise ValueError(f"轨道 ID 为空或重复: {id}")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("轨道名不能为空")
+
+
+def audio(id, name, source, *, start=0, end=None, in_point=0, anchor='output',
+          volume=1, muted=False, fade_in=0, fade_out=0, locked=False):
+    """Declare a sound from a local media file. Times in seconds, gain is linear."""
+    from pathlib import Path
+    from .audio import Sound
+    _check_track(id, name)
+    settings = dict(volume=volume, muted=muted, fade_in=fade_in, fade_out=fade_out, locked=locked)
+    item = Sound(id, name, Path(source), anchor, start, end, in_point, settings, locations.caller())
+    _object_ids.add(id)
+    sounds.append(item)
+    return item
+
+
 def layer(id, name, source, **properties):
     """Declare a still or a mapping of local seconds to same-size PIL images or factories."""
     from .layers import Layer
-    if not isinstance(id, str) or not id.strip() or id in _object_ids:
-        raise ValueError(f"图层 ID 为空或重复: {id}")
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("图层名不能为空")
+    _check_track(id, name)
     item = Layer(id, name, source, **properties)
     _object_ids.add(id)
     layers.append(item)

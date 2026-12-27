@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import editor, scene, ui
+from . import audio, editor, scene, ui
 from .library import Library, create, project_path
 from .project import Project
 from .session import EDIT_ROUTES, layer_data, plate
@@ -104,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         state = self.session.store.read()
                         project = Project(status['meta'], state, store=self.session.store)
-                        data['meta'] = dict(status['meta'], layers=project.layers)
+                        data['meta'] = dict(status['meta'], layers=project.layers, audio=project.audio)
                         data.update(layer_data(project))
                         if status['plate'] != plate(state[0]):
                             data['busy'] = True
@@ -182,19 +182,25 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion', '/text', '/source'}:
+            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
             length = int(self.headers.get('Content-Length', 0))
             limit = {'/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576,
-                     '/text': 1048576, '/frame': 1048576, '/parameters': 1048576,
+                     '/audio': 1048576, '/text': 1048576, '/frame': 1048576, '/parameters': 1048576,
                      '/stickers': 12*1024**2}.get(self.path, 16384)
             if not 0 < length <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/audio':
+                with self.session.lock:
+                    project = self.session.current_project(data)
+                    read = self.session.decode_audio
+                pcm = audio.preview(project, read, data['block'], data['values'])
+                return self.reply(pcm, 'application/octet-stream')
             if self.path == '/source':
                 with self.session.lock:
                     project = self.session.current_project(data)

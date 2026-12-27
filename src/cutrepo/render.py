@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from . import ui, documents
+from . import ui, documents, audio as sound
 from .runtime import build
 
 
@@ -63,6 +63,9 @@ def export(args, parser, project, source, stack):
             finally:
                 stack.close()
         stack.assets(dest)
+        read = sound.decoder()
+        for item in project._meta['audio']:
+            item['peaks'] = sound.waveform(project.store.root, item, edit.fps, read)
     else:
         clip = stack.apply(clip, project=project)
     if args.frame is not None:
@@ -70,6 +73,8 @@ def export(args, parser, project, source, stack):
             parser.error('frame time outside clip')
         clip.save_frame(str(dest), t=args.frame)
         return
+    if not args.interactive and project.audio:
+        clip = sound.Mixer(project, sound.decoder()).apply(clip)
     end = args.end if args.end is not None else clip.duration
     if not 0 <= args.start < end <= clip.duration:
         parser.error('invalid time range')
@@ -92,7 +97,9 @@ def export(args, parser, project, source, stack):
         cover.save(dest.with_suffix('.jpg'), quality=85)
     if args.preview:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
-                    canvas=canvas, layers=stack.meta if args.interactive else [],
+                    canvas=canvas, audio=project._meta['audio'],
+                    audioClock=dict(rate=sound.RATE, block=sound.BLOCK),
+                    layers=stack.meta if args.interactive else [],
                     title=getattr(main, 'TITLE', 'main.py'),
                     fps=clip.fps, duration=clip.duration, size=list(map(int,clip.size)))
         dest.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False))

@@ -161,7 +161,7 @@ def brighten(get_frame, t):
 
 - 连续切开可以一次应用。删除、重排等操作改变画面顺序后，播放器和时间尺仍对应上次应用的版本。先应用再从播放器取新的剪辑点。
 - 「撤销」只回退本轮草稿。刷新页面或加载新版工程会清空草稿。「恢复原片」再应用可移除整条剪辑记录，保留 Python 代码和调参值。
-- 主剪辑轨作用于整个 `build()` 结果，画面、声音和已经合成的效果一起走。复制片段共用同一组控件。如果要让字幕留在原位、单独移动音轨或调整某一次重复的特效，请在 Python 中处理。
+- 主剪辑轨作用于整个 `build()` 结果，画面、声音和已经合成的效果一起走。复制片段共用同一组控件。需要独立移动的字幕和音效可分别声明为 `ui.html` 和 `ui.audio`，用 `anchor="output"` 固定在成片时间上。
 
 主轨每一段有独立 ID。分割时左边保留原 ID，右边获得新 ID。移动、修剪会保留 ID。片段的入出帧相对于 `build()` 输出，从 0 开始，含入帧、不含出帧。成片起点由排列位置决定。反馈中的 `clip` 标识播放头所在片段，`time` 是成片秒数，`build_time` 是原工程秒数，可能与素材时间不同。
 
@@ -384,10 +384,42 @@ ui.video("clock", "闹钟", "assets/clock.mp4",
          position=(240, 220), scale=.6, process=green_screen)
 ```
 
-- **选片**　声明时用秒。换成 `anchor="source"` 可让叠加画面跟随原片的台词和跳切。省略 `process` 就是普通画中画。视频图层默认静音，需要的声音在 `build()` 中混合。网页目前只支持直接添加静态 PNG。
+- **选片**　声明时用秒。换成 `anchor="source"` 可让叠加画面跟随原片的台词和跳切。省略 `process` 就是普通画中画。视频图层静音，需要原声时用 `ui.audio` 引用同一文件和区间。网页目前只支持直接添加静态 PNG。
 - **处理**　`process(rgb)` 接收原尺寸的 RGB uint8 数组，返回同尺寸的 RGB 或 RGBA 数组或 Pillow 图像。使用确定性的逐帧函数，允许随机跳转。可用 `lambda rgb: green_screen(rgb, threshold=12, softness=138, spill=1)` 调整绿色判定阈值、过渡宽度和去溢色强度。绿色主体也可能被抠除。
 - **微调**　网页与 `Project` 都按工程帧率计帧。拖整条保持素材入帧不变，等价于同时更新 `start` 和 `end`。只移动左边缘时，`timing.in_point` 跟着增减。修短之后还可以单独改「素材入帧」，保持时间条位置和长度。调整范围限于脚本声明的素材区间，想要更多余量可先在脚本里多留几帧。
 - **成本**　浏览器预览把声明范围逐帧处理，按每组最多 16 帧写成无损 WebP，单帧长边最多 512 像素。导出重新读取原视频。省略 `end` 会处理从素材入点到文件末尾的全部内容，长录播请明确指定所需短区间。
+
+### 独立音频对象
+
+用 `cutrepo open examples/sound` 打开[落点练习](examples/sound/main.py)。橙色刻度标在第 1 和第 3 秒。选中「落地声」，拖动蓝色波形，点「从入点试听」核对声音与画面的相对位置。试听会一起播放主轨和其他未静音的对象。点「保存调整」将改动写进 `scene.json`，无需重新编码画面。
+
+在工程的 `main.py` 中添加音效或配音。音频可以来自工程内的声音文件，也可以直接取视频的第一条音轨。
+
+```python
+from cutrepo import ui
+
+ui.audio("hit", "落地声", "assets/impact.wav", start=1, volume=.85, fade_out=.18)
+```
+
+- 声明时用秒。`start` 和 `end` 指定时间线区间，`in_point` 指定从素材哪里开始读。省略 `end` 会读取到素材末尾，长文件建议只声明需要的范围，减少生成波形的时间。音频不延长成片。
+- 默认 `anchor="output"`，主轨重新排序时音效仍在原来的成片位置。`anchor="source"` 按 `build()` 时间定位，主轨剪掉或重复一段时，相应的声音也会一起剪掉或重复。
+- 可在网页中修剪、复制、锁定、静音和调整音量及淡入淡出。波形表示原始素材，独立于音量。`volume=1` 表示原音量，范围为 0 到 4，淡入淡出单位为秒。混合多条声音时需预留余量，避免削波。
+
+Agent 可以读取和修改同一对象。以下代码在仓库根目录运行。
+
+```python
+from cutrepo import Project
+
+p = Project.open("examples/sound")
+hit = p.objects["hit"]
+print(hit.timing.as_dict(), hit.audio.as_dict())
+p.move("hit", 45)        # 整条移到第 45 帧，保持素材入点
+hit.audio.volume = .6
+hit.audio.fade_in = .02
+p.save()
+```
+
+`timing` 的单位是工程帧。单改 `hit.timing.start` 会修剪左端并同步调整素材入帧。网页试听和导出共用 44.1 kHz 双声道混音逻辑。网页通过 Web Audio 把草稿叠加在底片原声上，单独打开缓存底片听不到独立音效。用 `cutrepo render` 导出的预览和成片都包含已保存的混音。
 
 ## 脚本与数据
 
@@ -402,7 +434,7 @@ cutrepo render output/frame.png --frame 4.1
 
 服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
-运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py` 和 `python3 tests/test_source_editor.py`，可用 CHROMIUM 指定浏览器路径。三组测试使用临时工程，前两组分别监听 18787 和 18789，第三组使用临时端口。
+运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py`、`python3 tests/test_source_editor.py` 和 `python3 tests/test_audio.py`。四组测试使用临时工程，前两组分别监听 18787 和 18789，可用 `CHROMIUM` 指定浏览器路径。后两组使用临时端口，可用 `CUTREPO_CHROMIUM` 指定浏览器路径。
 
 ## 开发网页前端
 

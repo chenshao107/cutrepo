@@ -51,6 +51,29 @@ export type Control = {
 );
 
 export type Sources = Record<string, string>;
+export interface AudioStyle {
+  start: number;
+  end: number;
+  in_point: number;
+  locked: boolean;
+  volume: number;
+  muted: boolean;
+  fade_in: number;
+  fade_out: number;
+  sources?: never;
+  params?: never;
+}
+export interface AudioInfo {
+  kind: "audio";
+  id: string;
+  name: string;
+  path: string;
+  prototype: string;
+  anchor: "source" | "output";
+  defaults: AudioStyle;
+  media: { first: number; stop: number; still?: false };
+  peaks?: number[];
+}
 export interface LayerStyle {
   start: number;
   end: number;
@@ -89,6 +112,7 @@ export interface Media {
   html?: boolean;
 }
 export interface LayerInfo {
+  kind?: "layer";
   id: string;
   name: string;
   index?: number;
@@ -111,12 +135,14 @@ export interface Metadata {
   canvas: [number, number];
   controls: Control[];
   layers: LayerInfo[];
+  audio?: AudioInfo[];
+  audioClock?: { rate: number; block: number };
   timeline: Timeline;
   chapters: [number, string][];
 }
 export interface LayerState {
   layerRevision: string;
-  layerValues: Record<string, WireStyle>;
+  layerValues: Record<string, WireStyle | AudioStyle>;
 }
 interface Progress {
   busy: boolean;

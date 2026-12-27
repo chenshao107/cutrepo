@@ -1,0 +1,287 @@
+"""The editor and Python scripts share this object model and commit boundary."""
+from copy import deepcopy
+from dataclasses import dataclass, field
+import math
+import re
+import uuid
+
+import layers
+import scene
+from timeline import Timeline
+import ui
+
+
+class Component:
+    """Named properties backed by the live project. Never silently add attributes."""
+    __slots__ = ('_read', '_write')
+
+    def __init__(self, read, write):
+        object.__setattr__(self, '_read', read)
+        object.__setattr__(self, '_write', write)
+
+    def as_dict(self):
+        return deepcopy(self._read())
+
+    def __getitem__(self, name):
+        return self._read()[name]
+
+    def __setitem__(self, name, value):
+        if name not in self._read():
+            raise KeyError(name)
+        self._write(name, value)
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __setattr__(self, name, value):
+        if name not in self._read():
+            raise AttributeError(name)
+        self._write(name, value)
+
+
+@dataclass(frozen=True)
+class Object:
+    project: "Project" = field(repr=False)
+    id: str
+    kind: str
+    name: str
+    prototype: str | None = None
+    anchor: str | None = None
+    script: str | None = None
+    components: dict = field(default_factory=dict, repr=False)
+
+    def describe(self):
+        return dict(id=self.id, name=self.name, kind=self.kind, prototype=self.prototype,
+                    anchor=self.anchor, script=self.script,
+                    components={k: v.as_dict() for k, v in self.components.items()})
+
+    def __getattr__(self, name):
+        if name in self.components:
+            return self.components[name]
+        raise AttributeError(name)
+
+    def duplicate(self):
+        return self.project.duplicate(self.id)
+
+    def delete(self):
+        self.project.delete(self.id)
+
+
+class Project:
+    @classmethod
+    def open(cls):
+        """Open a trusted script for editing, without starting a server."""
+        project, source, _ = cls.build()
+        source.close()
+        return project
+
+    @classmethod
+    def build(cls):
+        """Resolve script defaults and persisted edits once per build."""
+        state = scene.read()
+        ui.bind(state[0]['parameters'])
+        import main
+        source = main.build()
+        try:
+            if not all(v and math.isfinite(v) and v > 0 for v in (source.fps, source.duration)):
+                raise ValueError('build() must return a finite clip with a positive fps')
+            edit = Timeline.for_clip(source, state=state[0])
+            canvas = list(map(int, source.size))
+            stack = layers.Stack(ui.layers, edit, canvas)
+            meta = dict(layers=stack.meta, controls=ui.describe(), timeline=edit.data(), canvas=canvas)
+            return cls(meta, state), source, stack
+        except Exception:
+            source.close()
+            raise
+
+    def __init__(self, meta, state=None):
+        self._data, self.revision = state or scene.read()
+        self._meta = meta
+        self.timeline = Timeline(**meta['timeline'])
+        self._index()
+
+    def _register(self, key, kind, name, **info):
+        if key in self.objects or not isinstance(key, str) or not key:
+            raise ValueError(f'工程对象 ID 无效或重复 {key}')
+        obj = self.objects[key] = Object(self, key, kind, name, **info)
+        return obj
+
+    def _index(self):
+        self.objects, self.layers, self.values = {}, [], {}
+        for key in self.timeline.ids:
+            obj = self._register(key, 'clip', key)
+            obj.components['timing'] = Component(
+                lambda k=key: self._clip(k),
+                lambda field, value, k=key: self._trim(k, field, value))
+
+        self._specs = {s['id']: s for s in self._meta['controls']}
+        groups = {}
+        for key, spec in self._specs.items():
+            ref = spec['object']
+            group = groups.setdefault(ref['id'], {})
+            name = key.removeprefix(ref['id']+'.')
+            if name in group:
+                raise ValueError(f'重复的对象参数 {key}')
+            group[name] = key
+            ui.validate(spec, self._data['parameters'].get(key, spec['default']))
+        for key, mapping in groups.items():
+            ref = self._specs[next(iter(mapping.values()))]['object']
+            obj = self._register(key, 'effect', ref['name'])
+            obj.components['parameters'] = Component(
+                lambda m=mapping: {k: self._data['parameters'].get(v, self._specs[v]['default'])
+                                   for k, v in m.items()},
+                lambda field, value, m=mapping: self.set_parameter(m[field], value))
+
+        for item in self._data['images']:
+            if (not re.fullmatch(r'png_[0-9a-f]{32}', item['id'])
+                    or not (layers.STICKERS / (item['id']+'.png')).is_file()):
+                raise ValueError(f'贴图不存在 {item["id"]}')
+        prototypes = {}
+        for info in self._meta['layers'] + self._data['images']:
+            key = info['id']
+            if key in prototypes:
+                raise ValueError(f'重复图层 {key}')
+            prototypes[key] = info
+            if key not in self._data['removed']:
+                self._layer(info, key, info['name'])
+        for key, ref in self._data['copies'].items():
+            if ref['prototype'] not in prototypes:
+                raise ValueError(f'{key} 缺少原型 {ref["prototype"]}，请恢复脚本定义')
+            self._layer(prototypes[ref['prototype']], key, ref['name'])
+
+    def _layer(self, info, key, name):
+        item = dict(info, prototype=info['id'], id=key, name=name)
+        obj = self._register(key, 'layer', name, prototype=item['prototype'], anchor=item['anchor'],
+                             script=item['component']['name'] if item.get('component') else None)
+        self.layers.append(item)
+        style = layers.resolve(info['defaults'], self._data['overrides'].get(key, {}))
+        self._check(item, style)
+        self.values[key] = style
+        for group, fields in dict(transform=('x', 'y', 'rotation', 'scale'),
+                                  timing=('start', 'end'),
+                                  appearance=('opacity', 'visible', 'locked', 'z')).items():
+            obj.components[group] = Component(
+                lambda fields=fields: {k: self.values[key][k] for k in fields},
+                lambda field, value: self.update(key, **{field: value}))
+        if item.get('component'):
+            obj.components['motion'] = Component(
+                lambda: self.values[key]['params'],
+                lambda field, value: self.update(key, params={**self.values[key]['params'], field: value}))
+
+    @staticmethod
+    def _check(item, style):
+        layers.validate(style)
+        if item.get('component'):
+            ui.validate_all(item['component']['fields'], style.get('params'))
+        elif 'params' in style:
+            raise ValueError('图层未声明动画参数')
+
+    def update(self, key, **changes):
+        if key not in self.values:
+            raise KeyError(key)
+        item = next(i for i in self.layers if i['id'] == key)
+        style = dict(self.values[key], **changes)
+        self._check(item, style)
+        self.values[key] = style
+        patch = layers.overrides(item['defaults'], style)
+        if patch:
+            self._data['overrides'][key] = patch
+        else:
+            self._data['overrides'].pop(key, None)
+
+    def reset(self, key):
+        if key in self.values:
+            self._data['overrides'].pop(key, None)
+            self._index()
+        elif self.objects[key].kind == 'effect':
+            for spec in self._specs.values():
+                if spec['object']['id'] == key:
+                    self.set_parameter(spec['id'], spec['default'])
+        else:
+            raise ValueError('请用 edit("reset") 恢复完整主轨')
+
+    def set_parameter(self, key, value):
+        spec = self._specs[key]
+        ui.validate(spec, value)
+        if value == spec['default']:
+            self._data['parameters'].pop(key, None)
+        else:
+            self._data['parameters'][key] = value
+
+    def _clip(self, key):
+        i = self.timeline.ids.index(key)
+        a, b = self.timeline.segments[i]
+        return dict(start=self.timeline.offsets[i], in_point=a, out_point=b, duration=b-a)
+
+    def _trim(self, key, field, value):
+        if field not in ('in_point', 'out_point'):
+            raise AttributeError('主轨起点和时长由顺序与入出帧决定')
+        cut = self._clip(key)
+        cut[field] = value
+        self.edit('trim', id=key, start=cut['in_point'], end=cut['out_point'])
+
+    def edit(self, op, **kwargs):
+        edit, focus = self.timeline.edit(op, **kwargs)
+        self.set_timeline(edit)
+        return self.objects[focus]
+
+    def set_timeline(self, edit):
+        if (edit.fps, edit.frames) != (self.timeline.fps, self.timeline.frames):
+            raise ValueError('时间基准不匹配')
+        self.timeline = edit
+        self._data['timeline'] = edit.document()
+        self._index()
+
+    def add_image(self, raw, name, anchor='output', start=0):
+        item = layers.import_png(raw, name, anchor, start,
+                                 dict(self._meta, timeline=self.timeline.data(), layers=self.layers))
+        item['defaults']['z'] = max((v['z'] for v in self.values.values()), default=0) + 1
+        self._data['images'].append(item)
+        self._index()
+        return self.objects[item['id']]
+
+    def duplicate(self, key):
+        obj = self.objects[key]
+        if obj.kind == 'clip':
+            return self.edit('duplicate', id=key)
+        if obj.kind != 'layer':
+            raise ValueError('build() 中的全局效果没有独立的渲染实例')
+        clone = 'layer_' + uuid.uuid4().hex
+        self._data['copies'][clone] = dict(prototype=obj.prototype, name=obj.name + ' · 副本')
+        if key in self._data['overrides']:
+            self._data['overrides'][clone] = deepcopy(self._data['overrides'][key])
+        self._index()
+        return self.objects[clone]
+
+    def delete(self, key):
+        obj = self.objects[key]
+        if obj.kind == 'clip':
+            return self.edit('delete', id=key)
+        if obj.kind != 'layer':
+            raise ValueError('请在脚本中移除全局效果')
+        if key in self._data['copies']:
+            del self._data['copies'][key]
+        else:
+            self._data['removed'].append(key)
+        self._data['overrides'].pop(key, None)
+        # Keep a deleted prototype while any copy references its PNG.
+        removed = self._data['removed']
+        for image in self._data['images'].copy():
+            if image['id'] in removed and not any(
+                    c['prototype'] == image['id'] for c in self._data['copies'].values()):
+                self._data['images'].remove(image)
+                removed.remove(image['id'])
+        self._index()
+
+    def restore(self, key):
+        self._data['removed'].remove(key)
+        self._index()
+        return self.objects[key]
+
+    def save(self):
+        self._data['timeline'] = self.timeline.document()
+        self.revision = scene.save(self._data, self.revision)
+        return self.revision

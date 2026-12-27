@@ -5,6 +5,7 @@ from moviepy import ColorClip
 
 from layers import Layer, Stack, resolve, overrides
 from timeline import Timeline
+from project import Project
 
 
 class LayerTest(unittest.TestCase):
@@ -17,7 +18,10 @@ class LayerTest(unittest.TestCase):
         self.stack = Stack([self.red, self.blue], self.edit, self.source.size)
 
     def frame(self, changes=None):
-        return self.stack.apply(self.edit.apply(self.source), changes or {}).get_frame
+        meta = dict(layers=self.stack.meta, controls=[], timeline=self.edit.data())
+        data = dict(images=[], overrides=changes or {}, removed=[], copies={})
+        project = Project(meta, (data, 'test'))
+        return self.stack.apply(self.edit.apply(self.source), project=project).get_frame
 
     def test_anchor_order_and_half_open(self):
         get = self.frame()

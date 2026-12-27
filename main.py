@@ -12,12 +12,20 @@ ASSETS = Path(__file__).parent / "assets"
 TITLE = "月球迫降"
 CHAPTERS = [(0, "进场"), (4, "撞击"), (5.5, "放大回放"), (7, "定格")]
 
+class Pulse(ui.Motion):
+    strength = ui.Slider("跳动强度", default=12, min=0, max=60)
+    speed = ui.Slider("跳动速度", default=15, min=1, max=40)
+
+    def __call__(self, t):
+        return dict(dy=-16*t, rotation=12*t, scale=1+self.strength/100*np.sin(self.speed*t))
+
+
 # These remain editable independently of the Python compositing below.
 ui.layer("score", "着陆得分", ASSETS / "score.png", start=4.1, end=5.48,
          position=(469, 125), z=1)
 ui.layer("sparks", "奖励星光", ASSETS / "sparks.png", start=4.2, end=5.4,
          position=(580, 100), scale=.78, z=2,
-         motion=lambda t: dict(dy=-16*t, rotation=12*t, scale=1+.12*np.sin(15*t)))
+         motion=Pulse())
 
 with ui.object("hit", "撞击效果", start=4, end=5.5, at=4 + 1/24):
     impact = ui.slider("hit.power", "冲击力", default=60, min=0, max=100)

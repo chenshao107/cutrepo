@@ -2,13 +2,14 @@
 from bisect import bisect_right
 import json
 import math
-from pathlib import Path
+import uuid
+import scene
 
-FILE = Path(__file__).with_name("timeline.json")
+
 
 
 class Timeline:
-    def __init__(self, fps, frames, segments=None):
+    def __init__(self, fps, frames, segments=None, ids=None):
         if (type(fps) not in (int, float) or not math.isfinite(fps) or fps <= 0
                 or type(frames) is not int or frames <= 0):
             raise ValueError("时间线需要正帧率和有效帧数")
@@ -28,21 +29,88 @@ class Timeline:
             self.segments.append(pair.copy())
             self.length += pair[1] - pair[0]
 
+        if ids is None:
+            ids = [f"clip_{i}" for i in range(len(segments))]
+        if (not isinstance(ids, list) or len(ids) != len(segments)
+                or not all(isinstance(k, str) and k for k in ids) or len(set(ids)) != len(ids)):
+            raise ValueError("片段 ID 为空或重复")
+        self.ids = ids.copy()
+
     @classmethod
-    def for_clip(cls, clip, path=FILE):
+    def from_data(cls, data):
+        if "clips" in data:
+            clips = data["clips"]
+            return cls(data["fps"], data["frames"],
+                       [[c["in"], c["out"]] for c in clips], [c["id"] for c in clips])
+        return cls(**data)
+
+    @classmethod
+    def for_clip(cls, clip, path=None, *, state=None):
         fps = float(clip.fps)
         frames = math.floor(clip.duration * fps + 1e-7)
-        if not path.exists():
+        if path is not None:
+            data = json.loads(path.read_text()) if path.exists() else None
+        else:
+            data = (scene.read()[0] if state is None else state)["timeline"]
+        if data is None:
             return cls(fps, frames)
-        data = json.loads(path.read_text())
         if (data.get("fps"), data.get("frames")) != (fps, frames):
-            raise ValueError("build() 输出的帧率或长度已改变。请备份并移走 timeline.json，重新核对剪辑点。")
-        if not isinstance(data.get("segments"), list):
-            raise ValueError("timeline.json 缺少 segments 列表")
-        return cls(fps, frames, data["segments"])
+            raise ValueError("build() 输出的帧率或长度已改变，请核对工程切点")
+        return cls.from_data(data)
 
     def data(self):
-        return dict(fps=self.fps, frames=self.frames, segments=self.segments)
+        return dict(fps=self.fps, frames=self.frames, segments=self.segments, ids=self.ids)
+
+    def document(self):
+        if self.segments == [[0, self.frames]] and self.ids == ["clip_0"]:
+            return None
+        return dict(fps=self.fps, frames=self.frames,
+                    clips=[{"id": k, "in": a, "out": b}
+                           for k, (a, b) in zip(self.ids, self.segments)])
+
+    def edit(self, op, *, id=None, start=None, end=None, index=None):
+        """Return a validated new timeline and focused clip ID. All times are frames."""
+        rows = list(zip(self.ids, self.segments))
+
+        def fresh():
+            return "clip_" + uuid.uuid4().hex
+
+        if op == "reset":
+            return Timeline(self.fps, self.frames), "clip_0"
+        if op in ("split", "remove", "keep"):
+            if op == "split":
+                end = start
+                if type(start) is not int or not 0 < start < self.length or start in self.offsets:
+                    raise ValueError("请在片段内分割")
+            elif type(start) is not int or type(end) is not int or not 0 <= start < end <= self.length:
+                raise ValueError("选区无效")
+            intervals = [(start, end)] if op == "keep" else [(0, start), (end, self.length)]
+            result, seen = [], set()
+            focus = 0
+            for left, right in intervals:
+                focus = len(result)
+                for (key, (a, b)), offset in zip(rows, self.offsets):
+                    lo, hi = max(a, a+left-offset), min(b, a+right-offset)
+                    if lo < hi:
+                        result.append((fresh() if key in seen else key, [lo, hi]))
+                        seen.add(key)
+            rows = result
+        else:
+            focus = self.ids.index(id)
+            if op == "move" and type(index) is int and 0 <= index < len(rows):
+                rows.insert(index, rows.pop(focus))
+                focus = index
+            elif op == "trim":
+                rows[focus] = (id, [start, end])
+            elif op == "duplicate":
+                focus += 1
+                rows.insert(focus, (fresh(), self.segments[focus-1]))
+            elif op == "delete":
+                rows.pop(focus)
+            else:
+                raise ValueError("不支持的片段操作")
+        edit = Timeline(self.fps, self.frames, [p for _, p in rows], [k for k, _ in rows])
+        return edit, edit.ids[min(focus, len(rows)-1)]
 
     def source_time(self, t):
         # Preserve sub-frame times; stabilize exact boundaries after float conversion.

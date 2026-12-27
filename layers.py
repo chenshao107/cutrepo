@@ -1,36 +1,28 @@
 """Editable image layers. Python owns defaults, the editor stores sparse overrides."""
-import hashlib
+from copy import copy, deepcopy
 import json
 import math
-import re
 import uuid
 from io import BytesIO
-from pathlib import Path
 
 from PIL import Image
 
-FILE = Path(__file__).with_name("layers.json")
-STICKERS = FILE.with_name("stickers")
-CATALOG = STICKERS / "index.json"
+import scene
+import ui
+
+STICKERS = scene.ROOT / "stickers"
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
 FIELDS = {"x", "y", "scale", "rotation", "opacity", "visible", "locked", "z", "start", "end"}
 OFFSETS = {"x", "y", "rotation"}
 
 
-def read(path=FILE):
-    raw = path.read_bytes() if path.exists() else b'{}'
-    changes = json.loads(raw)
-    if not isinstance(changes, dict):
-        raise ValueError("layers.json 必须是按图层 ID 索引的对象")
-    catalog = CATALOG.read_bytes() if CATALOG.exists() else b'[]'
-    return changes, hashlib.sha256(raw + b'\0' + catalog).hexdigest()
-
-
 def validate(values):
-    if not isinstance(values, dict) or values.keys() != FIELDS:
+    if not isinstance(values, dict) or values.keys() - {"params"} != FIELDS:
         raise ValueError("图层属性不完整")
     for key, value in values.items():
-        if key in ("visible", "locked"):
+        if key == "params":
+            ok = isinstance(value, dict)
+        elif key in ("visible", "locked"):
             ok = type(value) is bool
         elif key in ("start", "end", "z"):
             ok = type(value) is int and abs(value) < 2**40
@@ -49,7 +41,11 @@ def overrides(defaults, values):
     result = {}
     for key, value in values.items():
         base = defaults[key]
-        if value != base:
+        if key == "params":
+            value = {k: v for k, v in value.items() if v != base[k]}
+            if value:
+                result[key] = value
+        elif value != base:
             if key in OFFSETS:
                 value -= base
             elif key == "scale":
@@ -59,11 +55,13 @@ def overrides(defaults, values):
 
 
 def resolve(defaults, patch):
-    if not isinstance(patch, dict) or not patch.keys() <= FIELDS:
+    if not isinstance(patch, dict) or not patch.keys() <= defaults.keys():
         raise ValueError("不支持的图层调整")
     result = defaults.copy()
     for key, value in patch.items():
-        if key in OFFSETS or key == "scale":
+        if key == "params":
+            value = {**defaults[key], **value}
+        elif key in OFFSETS or key == "scale":
             if type(value) not in (int, float):
                 raise ValueError(f"图层变化量 {key} 无效")
             value = defaults[key] * value if key == "scale" else defaults[key] + value
@@ -109,34 +107,30 @@ class Layer:
         if isinstance(self.source, Image.Image):
             self.image = self.source.convert("RGBA")
         else:
-            with Image.open(FILE.parent / self.source) as image:
+            with Image.open(scene.ROOT / self.source) as image:
                 self.image = image.convert("RGBA")
         x, y = self.position if self.position is not None else (size[0]/2, size[1]/2)
         limit = edit.frames if self.anchor == "source" else edit.length
         start = round(self.start * edit.fps)
         end = round(self.end * edit.fps) if self.end is not None else max(start+1, limit)
         defaults = validate(dict(self.style, x=x, y=y, start=start, end=end))
-        # Both compositors use identical samples. Stretching the end holds the last pose.
-        self.samples = ([motion_sample(self.motion, i/edit.fps) for i in range(end-start)]
-                        if self.motion is not None else [])
+        component = None
+        if isinstance(self.motion, ui.Motion):
+            fields = self.motion.fields()
+            component = dict(name=type(self.motion).__name__, fields=fields)
+            defaults["params"] = {s["id"]: s["default"] for s in fields}
         return dict(id=self.id, name=self.name, anchor=self.anchor, defaults=defaults,
-                    animated=bool(self.samples),
+                    animated=self.motion is not None, component=component,
                     index=index, width=self.image.width, height=self.image.height)
 
 
-def imported():
-    if not CATALOG.exists():
-        return []
-    entries = json.loads(CATALOG.read_text())
-    if not isinstance(entries, list):
-        raise ValueError("图层清单需要列表")
-    for item in entries:
-        if not re.fullmatch(r"png_[0-9a-f]{32}", item["id"]):
-            raise ValueError("导入图层 ID 无效")
-        if not (STICKERS / (item["id"] + ".png")).is_file():
-            raise ValueError("缺少图层图片 " + item["id"])
-        validate(item["defaults"])
-    return entries
+def sample(motion, params, count, fps):
+    """Run a fresh component per instance. Shared by browser and final render."""
+    if isinstance(motion, ui.Motion):
+        motion = deepcopy(motion)
+        for key, value in ui.validate_all(motion.fields(), params).items():
+            setattr(motion, key, value)
+    return [motion_sample(motion, i/fps) for i in range(count)]
 
 
 def import_png(raw, name, anchor, start, meta):
@@ -155,8 +149,7 @@ def import_png(raw, name, anchor, start, meta):
     w,h = meta["canvas"]
     scale = min(1, w*.3/rgba.width, h*.3/rgba.height)
     key = "png_" + uuid.uuid4().hex
-    z = max((item["defaults"]["z"] for item in meta["layers"]), default=0) + 1
-    defaults = validate(dict(x=w/2, y=h/2, rotation=0, scale=scale, z=z,
+    defaults = validate(dict(x=w/2, y=h/2, rotation=0, scale=scale, z=0,
                              visible=True, locked=False, opacity=1, start=start,
                              end=min(limit, start+max(1, round(3*edit.fps)))))
     STICKERS.mkdir(exist_ok=True)
@@ -171,27 +164,32 @@ class Stack:
         self.items = list(layers)
         self.meta = [layer.prepare(edit, size, i) for i, layer in enumerate(layers)]
 
-    def include_imports(self):
-        for item in imported():
-            layer = Layer(item["id"], item["name"], STICKERS / (item["id"] + ".png"),
-                          anchor=item["anchor"])
-            with Image.open(layer.source) as image:
-                layer.image = image.convert("RGBA")
-            self.items.append(layer)
-            self.meta.append(item)
-
     def assets(self, dest):
-        samples = {layer.id: layer.samples for layer in self.items if layer.motion}
+        samples = {}
+        for i, (layer, info) in enumerate(zip(self.items, self.meta)):
+            layer.image.save(dest.with_suffix(f".{i}.png"))
+            if layer.motion is not None:
+                v = info["defaults"]
+                samples[layer.id] = sample(layer.motion, v.get("params"), v["end"]-v["start"], self.edit.fps)
         if samples:
             dest.with_suffix(".motion.json").write_text(json.dumps(samples, separators=(",", ":")))
-        for i, layer in enumerate(self.items):
-            layer.image.save(dest.with_suffix(f".{i}.png"))
 
-    def apply(self, clip, changes):
-        if not self.items:
+    def apply(self, clip, *, project):
+        ordered = []
+        for info in project.layers:
+            v = project.values[info["id"]]
+            if info.get("imported"):
+                layer = Layer(info["id"], info["name"], None, anchor=info["anchor"])
+                with Image.open(STICKERS / (info["prototype"] + ".png")) as image:
+                    layer.image = image.convert("RGBA")
+            else:
+                layer = copy(self.items[info["index"]])
+            if layer.motion is not None:
+                d = info["defaults"]
+                layer.samples = sample(layer.motion, v.get("params"), d["end"]-d["start"], self.edit.fps)
+            ordered.append((layer, v))
+        if not ordered:
             return clip
-        ordered = [(layer, resolve(info["defaults"], changes.get(layer.id, {})))
-                   for layer, info in zip(self.items, self.meta)]
         ordered.sort(key=lambda pair: pair[1]["z"])
 
         def compose(get_frame, t):

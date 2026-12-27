@@ -1,12 +1,9 @@
 """Run each build in its own process to reset imports and release media readers."""
 import argparse
 import json
-import math
 from pathlib import Path
-import layers
 import ui
-import main
-from timeline import Timeline
+from project import Project
 
 
 def render():
@@ -21,20 +18,17 @@ def render():
     args = parser.parse_args()
     if args.interactive and not args.preview:
         parser.error('--interactive requires --preview')
-    clip = main.build()
-    if not all(v and math.isfinite(v) and v > 0 for v in (clip.fps, clip.duration)):
-        raise ValueError('build() must return a finite clip with a positive fps')
-    edit = Timeline.for_clip(clip)
-    clip = edit.apply(clip)
+    project, source, stack = Project.build()
+    import main
+    edit = project.timeline
+    clip = edit.apply(source)
     dest = args.output
     dest.parent.mkdir(parents=True, exist_ok=True)
-    stack = layers.Stack(ui.layers, edit, list(map(int, clip.size)))
     canvas = list(map(int, clip.size))
     if args.interactive:
         stack.assets(dest)
     else:
-        stack.include_imports()
-        clip = stack.apply(clip, layers.read()[0])
+        clip = stack.apply(clip, project=project)
     if args.frame is not None:
         if not 0 <= args.frame < clip.duration:
             parser.error('frame time outside clip')

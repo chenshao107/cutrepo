@@ -1,0 +1,134 @@
+"""Project round trips independent of the user's working scene and assets."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from moviepy import ColorClip
+import numpy as np
+from PIL import Image
+
+import layers
+from project import Project
+import scene
+from timeline import Timeline
+import ui
+
+
+class Beat(ui.Motion):
+    strength = ui.Slider('位移', default=2, min=0, max=10)
+
+    def __call__(self, t):
+        return dict(dx=self.strength * t * 10)
+
+
+class ProjectTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for obj, name, path in [(scene, 'ROOT', self.root), (scene, 'FILE', self.root/'scene.json'),
+                                (layers, 'STICKERS', self.root/'stickers')]:
+            context = patch.object(obj, name, path)
+            context.start()
+            self.addCleanup(context.stop)
+        self.edit = Timeline(10, 30)
+        layer = layers.Layer('heart', 'Heart', Image.new('RGBA', (2, 2), 'red'),
+                             position=(6, 6), start=1, end=2, motion=Beat())
+        self.stack = layers.Stack([layer], self.edit, (40, 24))
+        self.meta = dict(timeline=self.edit.data(), layers=self.stack.meta, canvas=[40, 24],
+                         controls=[dict(id='fx.power', default=1, kind='slider', min=0, max=5,
+                                        object=dict(id='fx', name='FX'))])
+
+    def open(self):
+        meta = self.meta.copy()
+        track = scene.read()[0]['timeline']
+        if track:
+            meta['timeline'] = Timeline.from_data(track).data()
+        return Project(meta)
+
+    def test_clone_export_and_delete_original(self):
+        p = self.open()
+        first = p.objects['heart']
+        first.motion.strength = 3
+        clone = first.duplicate()
+        self.assertEqual(clone.motion.strength, 3)
+        clone.transform.x = 20
+        clone.motion.strength = 8
+        p.save()
+        p = self.open()
+        self.assertEqual(p.objects['heart'].motion.strength, 3)
+        self.assertEqual(p.objects[clone.id].motion.strength, 8)
+        source = ColorClip((40, 24), color=(0, 0, 0), duration=3).with_fps(10)
+        frame = self.stack.apply(source, project=p).get_frame(1.1)
+        self.assertEqual(np.flatnonzero(frame[6, :, 0]).tolist(), [8, 9, 27, 28])
+        p.delete('heart')
+        p.save()
+        p = self.open()
+        self.assertNotIn('heart', p.objects)
+        frame = self.stack.apply(source, project=p).get_frame(1.1)
+        self.assertEqual(np.flatnonzero(frame[6, :, 0]).tolist(), [27, 28])
+        self.assertEqual(p.restore('heart').motion.strength, 2)
+
+    def test_image_reference(self):
+        p = self.open()
+        image = self.root / 'image.png'
+        Image.new('RGB', (5, 5), 'white').save(image)
+        obj = p.add_image(image.read_bytes(), 'Photo')
+        clone = obj.duplicate()
+        obj.delete()
+        clone.timing.start = 2
+        p.save()
+        p = self.open()
+        self.assertEqual(p.objects[clone.id].prototype, obj.id)
+        self.assertEqual(p.objects[clone.id].timing.start, 2)
+        p.delete(clone.id)
+        p.save()
+        self.assertEqual(scene.read()[0]['images'], [])
+        self.assertTrue((layers.STICKERS / (obj.id+'.png')).exists())
+
+    def test_legacy_conflict_and_validation(self):
+        for filename, data in [('parameters.json', {'fx.power': 4}),
+                               ('timeline.json', dict(fps=10, frames=30, segments=[[3, 10], [3, 10]])),
+                               ('layers.json', {'heart': {'x': 2, 'scale': 2}})]:
+            (self.root/filename).write_text(json.dumps(data))
+        p, stale = self.open(), self.open()
+        self.assertEqual(p.objects['fx'].parameters.power, 4)
+        self.assertEqual(p.objects['heart'].transform.x, 8)
+        self.assertEqual(p.objects['heart'].transform.scale, 2)
+        self.assertEqual(p.objects['clip_1'].timing.start, 7)
+        with self.assertRaises(ValueError):
+            p.objects['heart'].motion.strength = 99
+        with self.assertRaises(AttributeError):
+            p.objects['heart'].motion.unknown = 2
+        p.objects['fx'].parameters.power = 3
+        p.save()
+        with self.assertRaises(scene.Conflict):
+            stale.save()
+        self.assertEqual(self.open().objects['fx'].parameters.power, 3)
+        self.assertEqual(json.loads((self.root/'parameters.json').read_text()), {'fx.power': 4})
+
+    def test_clip_identity(self):
+        p = self.open()
+        right = p.edit('split', start=10)
+        clone = right.duplicate()
+        clone.timing.in_point = 15
+        p.edit('move', id=clone.id, index=0)
+        self.assertEqual(right.timing.in_point, 10)
+        self.assertEqual(right.timing.start, 25)
+        p.save()
+        p = self.open()
+        self.assertEqual(p.timeline.ids, [clone.id, 'clip_0', right.id])
+        p.edit('remove', start=2, end=5)
+        self.assertEqual(p.timeline.ids[0], clone.id)
+        self.assertEqual(len(set(p.timeline.ids)), 4)
+        p.edit('keep', start=14, end=18)
+        self.assertEqual(p.timeline.ids, ['clip_0'])
+        self.assertEqual(p.timeline.segments, [[2, 6]])
+        with self.assertRaises(ValueError):
+            p.delete('clip_0')
+
+
+if __name__ == '__main__':
+    unittest.main()

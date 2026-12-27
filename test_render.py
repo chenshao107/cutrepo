@@ -41,7 +41,7 @@ class RenderTest(unittest.TestCase):
     def test_shared_parameter(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for filename in ('layers.py','timeline.py','main.py','render.py','ui.py'):
+            for filename in ('project.py','scene.py','layers.py','timeline.py','main.py','render.py','ui.py'):
                 shutil.copy(filename, root)
             shutil.copytree('assets', root/'assets')
 

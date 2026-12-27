@@ -1,11 +1,11 @@
 """Project-declared controls. Read control.value at frame time for live updates."""
 from contextlib import contextmanager
-import json
 import math
-from pathlib import Path
 import re
 
-PARAMS = Path(__file__).with_name('parameters.json')
+import scene
+
+
 _controls = {}
 _group = ('参数', None)
 _default_object = dict(id='__global__', name='全局参数', start=0, end=None, at=None)
@@ -14,13 +14,20 @@ _object_ids = {_default_object['id']}
 
 
 def read():
-    values = json.loads(PARAMS.read_text(encoding='utf8')) if PARAMS.exists() else {}
+    values = scene.read()[0]["parameters"]
     if type(values) is not dict:
-        raise ValueError('parameters.json 应为对象')
+        raise ValueError('工程参数应为对象')
     return values
 
 
 _values = None
+
+
+def bind(parameters):
+    """Bind declarations and already loaded controls to one scene snapshot."""
+    global _values
+    _values = parameters.copy()
+    update({s['id']: parameters.get(s['id'], s['default']) for s in describe()})
 
 
 def validate(spec, value):
@@ -141,3 +148,38 @@ def layer(id, name, source, **properties):
     _object_ids.add(id)
     layers.append(item)
     return item
+
+
+class Slider:
+    """Numeric field of a reusable Python motion component."""
+    def __init__(self, label, *, default, min, max, step=1):
+        if not math.isfinite(step) or step <= 0 or min >= max:
+            raise ValueError('滑块范围或步长无效')
+        self.spec = dict(kind='slider', label=label, default=default, min=min, max=max, step=step)
+
+    def __set_name__(self, owner, name):
+        self.spec['id'] = name
+        validate(self.spec, self.spec['default'])
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        return instance.__dict__.get(self.spec['id'], self.spec['default'])
+
+    def __set__(self, instance, value):
+        instance.__dict__[self.spec['id']] = validate(self.spec, value)
+
+
+class Motion:
+    """Override __call__(local_seconds) to compute pose offsets."""
+    def __init__(self, **values):
+        keys = {s['id'] for s in self.fields()}
+        if not values.keys() <= keys:
+            raise ValueError('未知动画属性')
+        for key, value in values.items():
+            setattr(self, key, value)
+
+    def fields(self):
+        return [dict(field.spec, default=getattr(self, key))
+                for key in dir(type(self))
+                if isinstance(field := getattr(type(self), key), Slider)]

@@ -18,6 +18,20 @@ python3 -m venv .venv
 ./start.sh
 ```
 
+## 给 Agent 指定语音识别模型
+
+编辑 [PREFERENCES.md](PREFERENCES.md) 即可为整部作品指定 ASR。跨工程的个人偏好可写在 `~/.config/cutrepo/PREFERENCES.md`。本次对话优先，其次是项目偏好，最后是个人默认。只想使用个人默认时，删除项目中指定模型的那句话。
+
+这些文字供遵循 [AGENTS.md](AGENTS.md) 的 Agent 按需读取。网页和渲染器不会自动上传素材或执行转录。硅基流动密钥从环境变量 `SILICONFLOW_KEY` 读取。如果已在 `~/.bashrc` 中导出该变量，从新的交互式 Bash 启动 Agent 即可。也可以临时设置后再启动。
+
+```bash
+read -rsp 'SiliconFlow API Key: ' SILICONFLOW_KEY
+echo
+export SILICONFLOW_KEY
+```
+
+模型 ID 和上传限制见[语音转文本接口](https://docs.siliconflow.cn/docs/api/audio-transcriptions-post)，使用前核对[价格](https://www.siliconflow.cn/pricing)。密钥不要写进偏好文件。
+
 ## 先试一次调参
 
 1. 等预览生成，在左侧「全部」中选择「撞击效果」。如果已经停在撞击区间，点右侧「定位 4.04s」即可跳到撞击后一帧。

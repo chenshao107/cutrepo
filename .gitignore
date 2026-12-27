@@ -3,3 +3,7 @@
 __pycache__/
 *.log
 output/
+
+# Local footage and provider credentials
+workspace/
+.env

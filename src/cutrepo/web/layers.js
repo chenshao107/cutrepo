@@ -127,6 +127,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const count = grid * grid;
     const source = (frame) => v.in_point + nativeFrame(item, frame) - v.start;
     const fetchTile = (tile) =>
+      item.edits?.get(tile)?.image ??
       sheet(item.prefix + "." + Math.floor(tile / count) + ".webp");
     const [start, end] = item.spans[span];
     if (f < start) {
@@ -147,7 +148,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
       fetchTile(mediaTile(item.media, source(item.spans[span + 1][0])));
     }
     // Do not expose the plate while waiting for a new overlay after a seek.
-    if (item.drawn === n || !image.complete || !image.naturalWidth) return;
+    if ((item.drawn === n && item.displayed === image) ||
+        !image.complete || !image.naturalWidth) return;
     const ctx = item.img.getContext("2d");
     ctx.globalCompositeOperation = "copy";
     const tile = n % count;
@@ -163,7 +165,129 @@ function setupLayers({ video, seek, current, controls, changed }) {
       height,
     );
     item.drawn = n;
+    item.displayed = image;
     item.img.dataset.frame = cues ? cues[n] : index;
+  }
+
+  // Map the editable source cues onto actual output spans, including repeated cuts.
+  function textSpans(item, v) {
+    const lines = [], { cues, fields } = item.media;
+    for (const [a, b] of item.spans) {
+      const offset = v.in_point + nativeFrame(item, a) - v.start;
+      for (let n = mediaTile(item.media, offset); n < cues.length; n++) {
+        const start = Math.max(a, a + cues[n] - offset);
+        if (start >= b) break;
+        if (!fields[n]) continue;
+        const end = Math.min(b, a + (cues[n+1] ?? item.media.stop) - offset);
+        lines.push({ start, end, ...fields[n] });
+      }
+    }
+    return lines;
+  }
+
+  function textPanel(f) {
+    const item = selected();
+    const panel = $("text-panel");
+    if (panel.hidden !== !item?.lines) panel.hidden = !item?.lines;
+    if (!item?.lines) return;
+    const lines = item.lines, v = values[item.id];
+    const i = lines.findIndex((line) => f < line.end);
+    const current = i >= 0 && lines[i].start <= f ? lines[i] : null;
+    if (panel.lines === lines && panel.line === current && panel.index === i) return;
+    panel.lines = lines;
+    panel.line = current;
+    panel.index = i;
+    const prev = lines[(i < 0 ? lines.length : i) - 1];
+    const next = i < 0 ? null : lines[current ? i + 1 : i];
+    const input = $("cue-text");
+    const text = current ? v.texts[current.key] : "";
+    if (input.value !== text && !input.composing) input.value = text;
+    input.disabled = !current;
+    input.dataset.key = current?.key ?? "";
+    $("cue-label").textContent = current ? "文字 " + (i+1) + " / " + lines.length : "当前无文字";
+    $("text-hint").textContent = current?.hint ?? "";
+    $("reset-text").disabled = !current || text === item.defaults.texts[current.key];
+    $("prev-text").disabled = !prev;
+    $("next-text").disabled = !next;
+    $("prev-text").onclick = () => pick(item, prev.start);
+    $("next-text").onclick = () => pick(item, next.start);
+  }
+  const textInput = $("cue-text");
+  textInput.onfocus = () => video.pause();
+  textInput.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      textInput.blur();
+    }
+  };
+  textInput.oncompositionstart = () => {
+    textInput.composing = { id: selection, key: textInput.dataset.key };
+  };
+  textInput.oncompositionend = () => {
+    const target = textInput.composing;
+    textInput.composing = null;
+    if (target?.id === selection && target.key === textInput.dataset.key) textInput.oninput();
+    else {
+      $("text-panel").lines = null;
+      textPanel(now());
+    }
+  };
+  textInput.oninput = () => {
+    const key = textInput.dataset.key;
+    if (!key || !selection || textInput.composing) return;
+    // A cue stores a single source line. The project controls visual line breaks.
+    if (textInput.value.includes("\n"))
+      textInput.value = textInput.value.replaceAll("\n", " ");
+    const texts = values[selection].texts;
+    if (texts[key] !== textInput.value)
+      edit({ texts: { ...texts, [key]: textInput.value } });
+  };
+  $("reset-text").onclick = () => {
+    textInput.value = selected().defaults.texts[textInput.dataset.key];
+    textInput.oninput();
+  };
+
+  // Render only changed lines. Keep the previous image until its replacement decodes.
+  function syncText(item, v) {
+    item.lines = textSpans(item, v);
+    if (v.texts === item.lastTexts) return;
+    item.lastTexts = v.texts;
+    item.edits ??= new Map();
+    for (const [index, { key }] of Object.entries(item.media.fields)) {
+      const cue = Number(index), text = v.texts[key], old = item.edits.get(cue);
+      if (old?.text === text) continue;
+      clearTimeout(old?.timer);
+      if (text === item.defaults.texts[key]) {
+        item.edits.delete(cue);
+        continue;
+      }
+      const entry = { text, image: old?.image, pending: true };
+      item.edits.set(cue, entry);
+      entry.timer = setTimeout(async () => {
+        if (!items.includes(item)) return;
+        let url;
+        try {
+          const r = await fetch("./text", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ version, revision, id: item.id, cue, text }),
+          });
+          if (!r.ok) throw Error();
+          const image = new Image();
+          image.src = url = URL.createObjectURL(await r.blob());
+          await image.decode();
+          if (item.edits.get(cue) !== entry || !items.includes(item)) return;
+          entry.image = image;
+          entry.pending = false;
+          paint();
+          panel();
+        } catch {
+          if (item.edits.get(cue) === entry && items.includes(item))
+            $("layer-message").textContent = "文字预览失败，请检查绘制函数或还原本句";
+        } finally {
+          if (url) URL.revokeObjectURL(url);
+        }
+      }, 100);
+    }
   }
   function trim(item, v, edge, target) {
     if (edge === "start") {
@@ -200,6 +324,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const f = now(),
       editing = video.paused && !document.fullscreenElement;
     lanes.style.setProperty("--head", pct(f));
+    textPanel(f);
     for (const item of items) {
       const v = values[item.id],
         span = item.spans.findIndex(([, end]) => f < end),
@@ -251,6 +376,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item.lane.classList.toggle("chosen", selection === item.id);
       item.lane.classList.toggle("dim", !v.visible);
       item.spans = spans(item);
+      if (item.media?.fields) syncText(item, v);
       item.label.textContent = item.spans.length
         ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
           " · " +
@@ -381,7 +507,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
     $("no-selection").hidden = !!item || !!controls.selected();
     $("layer-commit").hidden = !dirty();
     $("layer-save").disabled =
-      saving || conflict || items.some((i) => i.pending);
+      saving || conflict || items.some((i) =>
+        i.pending || (i.edits && [...i.edits.values()].some((line) => line.pending)));
     $("layer-discard").disabled = saving;
     $("layer-undo").disabled = blocked || !undo.length;
     $("layer-redo").disabled = blocked || !redo.length;
@@ -399,7 +526,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
       dirty() || blocked;
     $("media-panel").hidden = !item.media;
     if (item.media) {
-      $("media-panel").querySelector("h3").textContent = item.media.cues
+      $("media-panel").querySelector("h3").textContent = item.lines
+        ? "文字序列 · " + item.lines.length + " 句"
+        : item.media.cues
         ? "图像序列 · " + item.media.cues.length + " 张"
         : "视频素材 · 静音";
       const input = $("media-in");

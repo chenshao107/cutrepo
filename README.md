@@ -229,6 +229,52 @@ ui.layer("scoreboard", "计分牌", {0: card("0 : 0"), 1.5: card("0 : 1")},
 
 换图时间从图层起点算起，单位为秒，从第 0 帧开始。每幅图保持到下一次切换或图层结束。各图尺寸要一致，换算到工程帧后不能重叠。预览只为每次换图生成一张图。画面需要跟随控件实时变化时，可以传入无参函数，例如 `{0: lambda: card(str(points.value))}`。让跨越面板的字幕使用更高的 `z`，这样挪动或隐藏面板时字幕会留在原位。
 
+### 在图层上直接改字幕
+
+在图像序列里用 `ui.Text(句子ID, 默认原文, 绘制函数, hint=输入提示)` 声明可编辑的句子。绘制函数接收原文，返回固定尺寸的 Pillow 图片。可接纯文字、HTML 排版或工程自己的绘制代码。画面有变动时，编辑器和导出调用同一个函数。
+
+以下示例选用 HTML 和 CSS。需要在引擎仓库根目录安装可选依赖并准备 Chromium。
+
+```bash
+python -m pip install -e '.[html]'
+python -m playwright install chromium
+```
+
+也可将 `CUTREPO_CHROMIUM` 设为本机兼容的 Chromium 可执行文件路径。请在渲染机器上安装字体。以下代码放在已有的 `main.py`，示例时长为 3 秒。
+
+```python
+from cutrepo import ui
+from cutrepo.richtext import html_text
+
+theme = """
+.caption { font: 700 56px/1.2 "Noto Sans CJK SC", sans-serif; color: white;
+           -webkit-text-stroke: 10px #211630; paint-order: stroke fill }
+.caption * { paint-order: stroke fill }
+em { color: #ffdf4a; font-style: normal }
+strong { color: #ff5084; font-size: 1.2em }
+"""
+
+def caption(line):
+    return html_text(line, size=(1080, 160), css=theme, padding=16)
+
+ui.layer("dialogue", "对白字幕", {
+    0: ui.Text("reason", "<em>出门前</em>再收拾", caption, hint="用 <em> 强调"),
+    1.4: caption(""),
+    1.8: ui.Text("reply", "那为什么<strong>不出门</strong>？", caption),
+}, start=0, end=3, position=(640, 620), z=20)
+```
+
+暂停后选中字幕。右侧可改当前句、按成片顺序跳转、还原本句，点「保存图层」写入工程。复制图层后各自保存文字。重复剪入同一段原片时，跟随原片的同一句会同步变化。脚本重排时保留句子 ID。Agent 也可直接改同一属性。
+
+```python
+from cutrepo import Project
+p = Project.open()
+p.objects["dialogue"].texts.reason = '<span style="color:cyan">今晚</span>就收拾！'
+p.save()
+```
+
+每句原文为单行，最多 4096 字。HTML 版可用 `<br>` 换行。支持 `span b i strong em mark u s sub sup small br ruby rt rp`、`class` 和 `style`。文字中的小于号可写成 `&lt;`。渲染器在独立的离线 Chromium 页面排版，按内容和样式缓存透明图片。脚本、外部资源和交互不可用。动态位移和缩放继续通过 `motion` 控制。样式文件可放进工程的 `effects/` 目录，方便预览服务监听改动。
+
 ### 把第二条视频叠在主轨上
 
 例如，成片第 5 至 8 秒需要一个闹钟。从一条绿幕视频的第 1 秒开始取 3 秒，在 `main.py` 声明图层后，可以直接在网页上拖动、旋转、缩放、修剪或复制它。

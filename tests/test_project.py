@@ -43,6 +43,41 @@ class ProjectTest(unittest.TestCase):
             meta['timeline'] = Timeline.from_data(track).data()
         return Project(meta, store=self.store)
 
+    def test_text_tracks_are_sparse_and_local_to_each_instance(self):
+        def draw(line):
+            return Image.new('RGBA', (4, 4), 'red' if line == '*高亮*' else 'blue')
+
+        cues = {0: ui.Text('intro', '原文', draw, hint='*高亮*'),
+                1: draw(''), 2: ui.Text('end', '结尾', draw)}
+        layer = layers.Layer('sub', '字幕', cues, position=(6, 6))
+        stack = layers.Stack([layer], self.edit, (40, 24), self.root)
+        self.meta['layers'] = stack.meta
+        p = self.open()
+        p.objects['sub'].texts.intro = '*高亮*'
+        clone = p.objects['sub'].duplicate()
+        self.assertEqual(clone.texts.intro, '*高亮*')
+        clone.texts.intro = ''
+        clone.transform.x = 20
+        p.save()
+        self.assertEqual(self.store.read()[0]['overrides']['sub'], {'texts': {'intro': '*高亮*'}})
+        p = self.open()
+        self.assertEqual(p.objects[clone.id].texts.as_dict(), {'intro': '', 'end': '结尾'})
+        source = ColorClip((40, 24), color=(0, 0, 0), duration=3).with_fps(10)
+        clip = stack.apply(source, project=p)
+        np.testing.assert_array_equal(clip.get_frame(0)[6, 6], [255, 0, 0])
+        np.testing.assert_array_equal(clip.get_frame(0)[6, 20], [0, 0, 255])
+        np.testing.assert_array_equal(clip.get_frame(1)[6, 6], [0, 0, 255])
+        for value in (None, '换\n行', 1, '长' * 4097):
+            with self.assertRaises(ValueError):
+                p.objects['sub'].texts.intro = value
+        with self.assertRaises(ValueError):
+            p.update('sub', texts={'unknown': '错误'})
+        p.objects['sub'].texts.intro = '原文'
+        p.save()
+        self.assertNotIn('sub', self.store.read()[0]['overrides'])
+        with self.assertRaises(ValueError):
+            layers.ImageSequence({0: cues[0], 1: cues[0]}, 10, 30)
+
     def test_clone_export_and_delete_original(self):
         p = self.open()
         first = p.objects['heart']

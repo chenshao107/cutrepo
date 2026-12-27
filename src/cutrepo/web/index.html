@@ -422,6 +422,18 @@
             <button id="layer-lock" data-icon="unlock" aria-pressed="false">锁定图层</button>
           </div>
           <fieldset id="layer-props">
+            <section id="text-panel" hidden>
+              <div class="row layer-bar">
+                <label for="cue-text" id="cue-label">当前文字</label>
+                <button id="prev-text" class="right">上一句</button>
+                <button id="next-text">下一句</button>
+              </div>
+              <textarea id="cue-text" maxlength="4096" rows="3" spellcheck="false" placeholder="此处无文字"></textarea>
+              <div class="row layer-bar">
+                <small id="text-hint"></small>
+                <button id="reset-text" class="right">还原本句</button>
+              </div>
+            </section>
             <div class="layer-grid">
               <label>中心 X<input type="number" data-prop="x" /></label>
               <label>中心 Y<input type="number" data-prop="y" /></label>

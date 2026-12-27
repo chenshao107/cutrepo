@@ -18,10 +18,10 @@ OFFSETS = {"x", "y", "rotation"}
 
 
 def validate(values):
-    if not isinstance(values, dict) or values.keys() - {"params", "in_point"} != FIELDS:
+    if not isinstance(values, dict) or values.keys() - {"params", "in_point", "texts"} != FIELDS:
         raise ValueError("图层属性不完整")
     for key, value in values.items():
-        if key == "params":
+        if key in ("params", "texts"):
             ok = isinstance(value, dict)
         elif key in ("visible", "locked"):
             ok = type(value) is bool
@@ -42,7 +42,7 @@ def overrides(defaults, values):
     result = {}
     for key, value in values.items():
         base = defaults[key]
-        if key == "params":
+        if key in ("params", "texts"):
             value = {k: v for k, v in value.items() if v != base[k]}
             if value:
                 result[key] = value
@@ -60,7 +60,9 @@ def resolve(defaults, patch):
         raise ValueError("不支持的图层调整")
     result = defaults.copy()
     for key, value in patch.items():
-        if key == "params":
+        if key in ("params", "texts"):
+            if not isinstance(value, dict):
+                raise ValueError("图层组件属性无效")
             value = {**defaults[key], **value}
         elif key in OFFSETS or key == "scale":
             if type(value) not in (int, float):
@@ -98,31 +100,43 @@ class ImageSequence:
             raise ValueError("图像序列的时间须为非负秒数")
         times = sorted(source)
         self.images = [source[t] for t in times]
+        self.texts = {}
+        fields = {}
+        for i, line in enumerate(self.images):
+            if isinstance(line, ui.Text):
+                if line.key in self.texts:
+                    raise ValueError(f"重复文字 ID {line.key}")
+                self.texts[line.key] = line.default
+                fields[str(i)] = dict(key=line.key, hint=line.hint)
         cues = [round(t * fps) for t in times]
         if cues[0] != 0 or cues[-1] >= duration or len(set(cues)) != len(cues):
             raise ValueError("图像序列须从第 0 帧开始，换图帧不能重复或超出图层")
         self.size = None
         self.size = self.image(0).size
         for i, image in enumerate(self.images[1:], 1):
-            if not callable(image):
+            if not callable(image) and not isinstance(image, ui.Text):
                 self.image(i)
         self.meta = dict(first=0, stop=duration, cues=cues, grid=1,
                          width=self.size[0], height=self.size[1],
-                         live=any(callable(im) for im in self.images))
+                         live=bool(fields) or any(callable(im) for im in self.images))
+        if fields:
+            self.meta["fields"] = fields
 
-    def image(self, i):
+    def image(self, i, texts=None):
         image = self.images[i]
-        if callable(image):
+        if isinstance(image, ui.Text):
+            image = image.render((texts if texts is not None else self.texts)[image.key])
+        elif callable(image):
             image = image()
         if not isinstance(image, Image.Image) or (self.size and image.size != self.size):
             raise ValueError("图像序列的每一项须提供相同尺寸的 Pillow 图像")
         return image
 
-    def open(self):
-        return nullcontext()
+    def open(self, texts=None):
+        return nullcontext(texts)
 
     def frame(self, reader, index):
-        return self.image(bisect_right(self.meta["cues"], index) - 1).convert("RGBA")
+        return self.image(bisect_right(self.meta["cues"], index) - 1, reader).convert("RGBA")
 
     def assets(self, dest, index):
         thumb = None
@@ -162,6 +176,8 @@ class Layer:
         elif isinstance(self.source, dict):
             stop = limit if end is None else end
             self.media = ImageSequence(self.source, edit.fps, stop - start)
+            if self.media.texts:
+                defaults["texts"] = self.media.texts
         if self.media:
             media = self.media.meta
             defaults["in_point"] = media["first"]
@@ -255,7 +271,8 @@ class Stack:
             else:
                 layer = copy(self.items[info["index"]])
                 if layer.media and v["visible"]:
-                    layer.reader = self.readers.enter_context(layer.media.open())
+                    reader = layer.media.open(v["texts"]) if "texts" in v else layer.media.open()
+                    layer.reader = self.readers.enter_context(reader)
             if layer.motion is not None:
                 d = info["defaults"]
                 layer.samples = sample(layer.motion, v.get("params"), d["end"]-d["start"], self.edit.fps)

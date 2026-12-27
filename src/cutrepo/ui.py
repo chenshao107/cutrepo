@@ -1,7 +1,9 @@
 """Project-declared controls. Read control.value at frame time for live updates."""
 from contextlib import contextmanager
+from dataclasses import dataclass
 import math
 import re
+from typing import Callable
 
 from . import scene
 
@@ -135,6 +137,28 @@ def select(key, label, options, default):
 
 
 layers = []
+
+
+def validate_text(value):
+    if (not isinstance(value, str) or len(value) > 4096
+            or re.search(r'[\x00\r\n\ud800-\udfff]', value)):
+        raise ValueError('文字须为 4096 字以内的单行文本')
+    return value
+
+
+@dataclass(frozen=True)
+class Text:
+    """An editable line in an image sequence. The project owns markup and drawing."""
+    key: str
+    default: str
+    render: Callable
+    hint: str = ''
+
+    def __post_init__(self):
+        if (not isinstance(self.key, str) or not self.key.strip()
+                or not callable(self.render) or not isinstance(self.hint, str)):
+            raise ValueError('请提供文字 ID 和绘制函数')
+        validate_text(self.default)
 
 
 def layer(id, name, source, **properties):

@@ -164,17 +164,29 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion'}:
+            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion', '/text'}:
                 return self.send_error(404)
             status = self.session.status
         try:
             length = int(self.headers.get('Content-Length', 0))
-            limit = {'/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576, '/stickers': 12*1024**2}.get(self.path, 16384)
+            limit = {'/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576,
+                     '/text': 65536, '/stickers': 12*1024**2}.get(self.path, 16384)
             if not 0 < length <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/text':
+                with self.session.lock:
+                    project = self.session.current_project(data)
+                    info = next(i for i in project.layers if i['id'] == data['id'])
+                    cue = data['cue']
+                    if type(cue) is not int:
+                        raise ValueError('无效文字索引')
+                    key = info['media']['fields'][str(cue)]['key']
+                    line = ui.validate_text(data['text'])
+                image = self.session.worker.request(data['version'], 'text', [info['index'], cue], {key: line})
+                return self.reply(image, 'image/png')
             if self.path == '/motion':
                 with self.session.lock:
                     project = self.session.current_project(data)

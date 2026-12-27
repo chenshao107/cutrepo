@@ -32,6 +32,14 @@ def serve(pipe):
         while True:
             command, target, values = json.loads(pipe.recv_bytes())
             try:
+                if command == 'text':
+                    ui.update(saved)
+                    index, cue = target
+                    image = stack.items[index].media.image(cue, values)
+                    buf = BytesIO()
+                    image.convert('RGBA').save(buf, 'PNG')
+                    pipe.send_bytes(b'I' + buf.getvalue())
+                    continue
                 if command == 'motion':
                     ui.update(saved)
                     motion, defaults = templates[target]

@@ -161,6 +161,10 @@ class Project:
             obj.components[group] = Component(
                 lambda fields=fields: {k: self.values[key][k] for k in fields},
                 lambda field, value: self.update(key, **{field: value}))
+        if 'texts' in style:
+            obj.components['texts'] = Component(
+                lambda: self.values[key]['texts'],
+                lambda field, value: self.update(key, texts={**self.values[key]['texts'], field: value}))
         if item.get('component'):
             obj.components['motion'] = Component(
                 lambda: self.values[key]['params'],
@@ -169,6 +173,11 @@ class Project:
     @staticmethod
     def _check(item, style):
         layers.validate(style)
+        if 'texts' in style:
+            if style['texts'].keys() != item['defaults'].get('texts', {}).keys() or not style['texts']:
+                raise ValueError('文字 ID 与脚本不匹配')
+            for value in style['texts'].values():
+                ui.validate_text(value)
         media = item.get('media')
         if media:
             if not media['first'] <= style['in_point'] <= media['stop'] - (style['end']-style['start']):

@@ -41,7 +41,7 @@ export SILICONFLOW_KEY
 3. 点「应用全部改动」，等待带声预览生成。点击「撞击」章节，再按空格播放，听音量变化。第 7 秒可以分别选择「定格画面」和「回放音效」试调。
 4. 想要另一种控制方式时，可以告诉 Agent「给这次撞击加一个冷暖色切换，让它同时影响闪光和定格」。控件随工程重新加载。
 
-试调仅在当前页面生效，刷新或代码热更新会丢弃未应用的值。应用后，非默认值写入工程根目录 `parameters.json`，可随作品提交 Git。正式导出、抽帧和重启都读取同一份文件。ID 应保持稳定，变更参数类型或范围后如旧值失效，请修正对应项。
+试调仅在当前页面生效，刷新或代码热更新会丢弃未应用的值。应用后，非默认值写入工程根目录 `scene.json`，可随作品提交 Git。正式导出、抽帧和重启都读取同一份文件。ID 应保持稳定，变更参数类型或范围后如旧值失效，请修正对应项。
 
 ## 选择对象
 
@@ -93,15 +93,36 @@ def brighten(get_frame, t):
 - 「撤销」只回退本轮草稿。刷新页面或加载新版工程会清空草稿。「恢复原片」再应用可移除整条剪辑记录，保留 Python 代码和调参值。
 - 主剪辑轨作用于整个 `build()` 结果，画面、声音和已经合成的效果一起走。复制片段共用同一组控件。如果要让字幕留在原位、单独移动音轨或调整某一次重复的特效，请在 Python 中处理。
 
-应用后根目录的 `timeline.json` 可以随工程提交。例如 24 fps 的 9 秒示例将撞击提前到开头后，文件内容如下。
+主轨每一段有独立 ID。分割时左边保留原 ID，右边获得新 ID。移动、修剪会保留 ID。片段的入出帧相对于 `build()` 输出，从 0 开始，含入帧、不含出帧。成片起点由排列位置决定。反馈中的 `clip` 标识播放头所在片段，`time` 是成片秒数，`build_time` 是原工程秒数，可能与素材时间不同。
 
-```json
-{"fps":24,"frames":216,"segments":[[96,216],[0,96]]}
+改动脚本后若帧率或总帧数变化，已有剪辑需要重新核对。先备份工程，再迁移 `scene.json` 的 `timeline`。要主动丢弃主轨剪辑，可只将该项设为 `null`。同长度的内容替换无法自动识别，请自行复查切点。
+
+## 人和 Agent 编辑同一个对象
+
+打开《月球迫降》，选中「奖励星光」，点「复制图层」。把副本拖到另一侧，调整「跳动强度」，保存图层。复制会立即创建新实例。两个实例共用素材和 Python 定义，各自保存属性。删除原件后，副本依旧能运行，需在脚本里保留它引用的图层定义。
+
+在工程根目录用 `.venv/bin/python` 运行以下代码。先列出对象，确认副本 ID。项目中有多个副本时，请用选段引用提供的 ID 指定目标。
+
+```python
+from project import Project
+
+p = Project.open()
+for obj in p.objects.values():
+    print(obj.describe())
+
+# 假定刚好复制了一次
+copy, = [o for o in p.objects.values()
+         if o.prototype == "sparks" and o.id != "sparks"]
+copy.motion.strength = 25
+copy.transform.rotation += 10
+p.save()
 ```
 
-每对数字是 `build()` 输出的帧区间，帧号从 0 开始，含入帧、不含出帧。网页预览、单帧试调和命令行导出都按数组顺序读取这些区间。脚本内章节和对象仍按原时间声明，渲染器会计算它们在成片中的每次出现。反馈中的 `time` 是成片秒数，`build_time` 是播放头对应的原工程秒数，未必等于素材文件时间。
-
-改动脚本后若帧率或总帧数变化，渲染器会提示重新核对。先备份并移走 `timeline.json` 可恢复预览。同长度的内容替换无法自动识别，请自行复查切点。
+- **图层**支持 `transform` 的 x、y、scale、rotation，`appearance` 的 opacity、visible、locked、z 和 `timing` 的 start、end。用 `p.update(id, start=40, end=75)` 同时改两个边界。锁定用于防止网页误拖。吸附是编辑时的辅助操作，最终位置通过帧号读取。
+- **脚本效果**通过 `p.objects["hit"].parameters.power = 80` 等方式修改。控件名会去掉对应的对象 ID 前缀。含点号的名字可用下标访问。脚本已合成进 `build()` 的效果会在所有出现位置共享，复制主轨片段不会复制整段 Python 程序。
+- **主轨**可调用 `right = p.edit("split", start=96)`、`right.timing.in_point = 100` 和 `p.edit("move", id=right.id, index=0)`。split、keep、remove 使用成片帧，trim 使用源帧。另有 `p.edit("reset")`。图层和主轨片段都支持 `obj.duplicate()` 和 `obj.delete()`。
+- **保存**统一调用 `p.save()`。另一个编辑者先保存时会抛出 `scene.Conflict`，重新打开核对后再操作。网页中尚未应用的草稿仅存在于该页面。更改 Python 定义后，在新进程里打开工程，避免使用旧模块。
+- **迁移**首次读取旧工程会合并 `parameters.json`、`timeline.json`、`layers.json` 和 `stickers/index.json`。首次保存后以 `scene.json` 为准，旧文件原样保留。迁移作品时连同 Python 脚本、`scene.json`、素材和 `stickers/` 一起带走。
 
 ## 让 Agent 写动画，在网页里调布局
 
@@ -109,8 +130,8 @@ def brighten(get_frame, t):
 
 - **时间与层级**　拖动叠加轨上的色块，拖两端修剪，右侧可以精确输入帧号。吸附目标包括播放头、主轨切点和其他图层的边缘。用上移、下移控制遮挡顺序，锁定可防止误拖。选中被遮住的贴图可用左侧图层列表。
 - **快捷键**　左右键逐帧。Alt + 方向键移动 1 像素，Shift + 方向键移动 10 像素。旋转时按 Shift 吸附到 15° 的倍数，拖动时按 Alt 暂停吸附。Ctrl/Cmd + Z 撤销本轮调整，加 Shift 重做。Esc 取消当前拖动或退出选择。
-- **临时加图**　选择「跟随原片」或「固定成片」，点「添加 PNG」或将本地静态 PNG 拖进预览画面。文件最大 8 MiB、1600 万像素。默认从播放头开始最多 3 秒，放在画面中央。导入和移除会立即更新 `stickers/index.json`，移除后本地图片仍保留。脚本声明的图层可以隐藏，要永久移除请改 Python。
-- **草稿**　图层、脚本参数和主轨剪辑分别编辑。请先保存或放弃一类草稿再修改另一类。图层改动保存在 `layers.json`。多人或多页同时修改时，请先核对版本。不要把未保存的画面当成最终导出结果。
+- **临时加图**　选择「跟随原片」或「固定成片」，点「添加 PNG」或将本地静态 PNG 拖进预览画面。文件最大 8 MiB、1600 万像素。默认从播放头开始最多 3 秒，放在画面中央。导入和移除会立即更新 `scene.json`，移除后本地图片仍保留。Python 可用 `p.add_image(png_bytes, "贴图", anchor="output", start=12)` 导入。
+- **草稿**　图层、脚本参数和主轨剪辑分别编辑。请先保存或放弃一类草稿再修改另一类。图层改动保存在 `scene.json`。多人或多页同时修改时，请先核对版本。不要把未保存的画面当成最终导出结果。
 
 在 `main.py` 中声明图层，原有的 `build()` 接口不变。素材可以是项目相对路径或 Python 生成的 Pillow 图像。图层 ID 与 `ui.object` 共用命名空间。
 
@@ -118,16 +139,21 @@ def brighten(get_frame, t):
 import math
 import ui
 
-def float_up(t):
-    return {"dy": -20*t, "scale": 1 + 0.1*math.sin(12*t)}
+class Pulse(ui.Motion):
+    strength = ui.Slider("跳动强度", default=10, min=0, max=50)
+
+    def __call__(self, t):
+        return {"dy": -20*t, "scale": 1 + self.strength/100*math.sin(12*t)}
+
 
 ui.layer("bonus", "额外奖励", "assets/score.png",
          position=(320, 150), start=4, end=5.5, anchor="source",
-         scale=0.8, rotation=-8, opacity=1, z=3, motion=float_up)
+         scale=0.8, rotation=-8, opacity=1, z=3, motion=Pulse())
 ```
 
 - 坐标单位为原分辨率像素，原点在左上，位置表示图层中心，顺时针为正角度。声明时用秒，按帧率取最近帧，含入帧、不含出帧。高 z 遮挡低 z，同层级后声明的在上面。可编辑图层均在 `build()` 的合成结果上方。
 - `source` 跟随 `build()` 时间，同一段被主轨复制后，贴图也会重复并共用调整。若跨多个切点，色块会分成多段。要做单独一次的装饰，可用 `output` 固定在剪后时间上。
+- `ui.Motion` 的滑块只在选中该实例时显示。调整时由本机 Python 进程重新采样，浏览器继续使用原视频。也可直接传入普通函数。
 - `motion(t)` 的 t 是距该图层入点的秒数。可返回 `dx`、`dy`、`rotation` 增量和 `scale`、`opacity` 倍数。函数应当确定且轻量，按脚本声明的时长逐帧采样，向后拉长超出采样范围时保持最后的姿态。浏览器使用这些样本，Python 导出时按同一函数计算。
 - 网页保存相对脚本的位移、旋转增量和缩放倍数，其余改动按绝对值保存。保留 ID 即可在重写脚本时延续手调结果。用「恢复脚本默认值」并保存可清除该对象的调整。
 - 网页中的视频底片和图片分开渲染。直接拷贝 `.review/` 下的 MP4 会缺少叠加层。使用下面的 `render.py` 命令导出成片或抽帧。浏览器缩放与正式导出的抗锯齿可能有细微差异。
@@ -147,4 +173,4 @@ ui.layer("bonus", "额外奖励", "assets/score.png",
 
 服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，整段编码 H.264/AAC 预览，最高 540p。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 render.py 抽帧。
 
-运行 `.venv/bin/python -m unittest test_layers test_timeline test_render` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 test_review.py`，可用 CHROMIUM 指定浏览器路径。测试使用示例副本和端口 18787。
+运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 test_review.py`，可用 CHROMIUM 指定浏览器路径。测试使用示例副本和端口 18787。

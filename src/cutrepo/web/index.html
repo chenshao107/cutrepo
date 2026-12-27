@@ -411,6 +411,7 @@
             固定属性面板
           </button>
         </div>
+        <div id="locations" aria-live="polite"></div>
         <div id="layer-inspector" hidden>
           <div class="row">
             <h2 id="layer-title"></h2>
@@ -519,6 +520,7 @@
     </aside>
   </main>
   <script src="./editor.js"></script>
+  <script src="./locations.js"></script>
   <script src="./layers.js"></script>
   <script src="./timeline.js"></script>
   <script src="./controls.js"></script>
@@ -633,12 +635,19 @@
     });
     const layers = setupLayers({video: v, seek, current:state, controls, changed:draw});
     const cuts = setupTimeline({ video: v, current: state, select, controls, layers });
+    const showLocations = window.setupLocations?.({video: v, current: state, cue: layers.cue}) ?? (() => {});
+    v.addEventListener("seeked", () => { draw(); });
+    v.addEventListener("play", () => showLocations());
+    $("overlay").addEventListener("click", e => {
+      if ((e.ctrlKey || e.metaKey) && e.target.closest(".sticker")) showLocations(true);
+    });
     function draw() {
       if (!D) return;
       if (ready) {
         controls.filter();
         cuts.update();
         layers.update();
+        showLocations();
       }
       $("clock").textContent = fmt(clamp(v.currentTime));
       $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";

@@ -52,3 +52,33 @@ class LocationsTest(unittest.TestCase):
             self.assertIn('改过的台词', lines[refs['覆盖']['line']-1])
             self.assertIn('effect.data', lines[p.sources('effect')['覆盖 · effect.data']['line']-1])
             self.assertNotIn('覆盖', p.sources('captions', text='two'))
+
+
+class EditorTest(unittest.TestCase):
+    def test_rebind_with_explicit_folder_and_no_window_reuse(self):
+        import os
+        # Keep the default unit suite independent of socket permissions.
+        from unittest.mock import patch
+        from cutrepo import editor
+        with TemporaryDirectory() as folder, patch.object(Path, "is_socket", lambda path: path.name == "cli.sock"):
+            workspace = Path(folder)
+            root = workspace/'工程 folder'
+            root.mkdir()
+            (root/'main.py').touch()
+            with patch.dict(os.environ, XDG_DATA_HOME=folder, VSCODE_IPC_HOOK_CLI=folder+'/cli.sock'), \
+                    patch('shutil.which', return_value='/opt/code'), patch('subprocess.run') as run:
+                run.return_value.returncode = 0
+                run.return_value.stderr = b''
+                editor.bind(root, 8888, workspace)
+                os.environ['VSCODE_IPC_HOOK_CLI'] = folder+'/other.sock'
+                editor.open_source(root, 8888, dict(path='main.py', line=21))
+                self.assertEqual(run.call_args.args[0], ['/opt/code', folder, '--goto', str(root/'main.py')+':21:1'])
+                self.assertEqual(run.call_args.kwargs['env']['VSCODE_IPC_HOOK_CLI'], folder+'/cli.sock')
+                (workspace/'other.py').touch()
+                (root/'outside.py').symlink_to(workspace/'other.py')
+                for name in ('../other.py', 'outside.py'):
+                    with self.assertRaises(ValueError):
+                        editor.open_source(root, 8888, dict(path=name, line=1))
+                with self.assertRaises(ValueError):
+                    editor.bind(root, 8888, root/'child')
+                self.assertEqual(run.call_count, 1)

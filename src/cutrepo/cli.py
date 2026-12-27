@@ -71,6 +71,7 @@ def main():
         if name in ('open', 'close', 'status', 'init'):
             cmd.add_argument('path', nargs='?', default='.', type=Path)
         if name == 'open':
+            cmd.add_argument('--workspace', type=Path, help='VS Code 打开的单文件夹工作区根目录')
             cmd.add_argument('--browser', action='store_true', help='同时打开浏览器')
         if name == 'serve':
             cmd.add_argument('projects', nargs='*', type=Path, help='添加到最近工程，按需加载')
@@ -112,6 +113,8 @@ def main():
             root = args.path.expanduser().resolve()
             key = project_id(root)
             if args.command == 'open':
+                from . import editor
+                editor.bind(root, port, args.workspace)
                 result = request(port, '/api/open', {'path': str(root)})
                 url = f"http://localhost:{port}{result['url']}"
                 print(url)

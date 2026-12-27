@@ -717,7 +717,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item,
       span && !(span[0] <= frame && frame < span[1]) ? span[0] : undefined,
     );
-    if (v.locked) return;
+    if (v.locked || (!span && (e.ctrlKey || e.metaKey))) return;
     const rect = overlay.getBoundingClientRect(),
       ratio = W / rect.width;
     const at = pose(item, now());
@@ -1118,6 +1118,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     dirty,
     stale,
     selected: () => selection,
+    cue: () => selected()?.lines ? $("text-panel").line?.key : undefined,
     revision: () => revision,
   };
 }

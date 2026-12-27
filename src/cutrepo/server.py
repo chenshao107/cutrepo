@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import scene, ui
+from . import editor, scene, ui
 from .library import Library, create, project_path
 from .project import Project
 from .session import EDIT_ROUTES, layer_data, plate
@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/':
             return self.reply((WEB/'index.html').read_bytes(), 'text/html; charset=utf-8')
-        if self.path in ('/controls.js', '/controls.css', '/timeline.js', '/layers.js', '/layers.css', '/editor.js'):
+        if self.path in ('/controls.js', '/controls.css', '/timeline.js', '/layers.js', '/layers.css', '/editor.js', '/locations.js'):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((WEB / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         status = self.session.status
@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion', '/text'}:
+            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion', '/text', '/source'}:
                 return self.send_error(404)
             status = self.session.status
         try:
@@ -177,6 +177,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/source':
+                with self.session.lock:
+                    project = self.session.current_project(data)
+                    refs = project.sources(data['id'], text=data.get('textKey'))
+                if 'target' in data:
+                    try:
+                        editor.open_source(project.store.root, self.server.server_port, refs[data['target']])
+                    except ValueError as exc:
+                        return self.reply({'error': str(exc)}, code=422)
+                return self.reply(refs)
             if self.path == '/text':
                 with self.session.lock:
                     project = self.session.current_project(data)

@@ -287,14 +287,14 @@ export function setupControls({
     return obj;
   }
 
-  for (const tab of $("filters").querySelectorAll("button")) {
-    tab.onclick = () => {
-      mode = tab.dataset.mode ?? "all";
-      for (const item of $("filters").querySelectorAll("button"))
-        item.setAttribute("aria-pressed", String(item === tab));
-      changed();
-    };
+  function setMode(value: string) {
+    mode = value;
+    for (const tab of $("filters").querySelectorAll("button"))
+      tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
+    changed();
   }
+  for (const tab of $("filters").querySelectorAll("button"))
+    tab.onclick = () => setMode(tab.dataset.mode ?? "all");
   $("pin", "button").onclick = () => {
     pinned = !pinned;
     show(selected);
@@ -409,6 +409,7 @@ export function setupControls({
       return true;
     },
     mode: () => mode,
+    showFrame: () => setMode("frame"),
     clear: () => show(null),
     dirty: () => dirty,
     seek: paint,

@@ -434,3 +434,98 @@
   margin-bottom: 12px;
 }
 #audio-message { color: #ffba9a; }
+
+/* Compact tracks keep their compositing order and horizontal frame coordinates. */
+[data-track="graphic"] { --track-color: #efb56e; }
+[data-track="image"] { --track-color: #b8a0ff; }
+[data-track="video"] { --track-color: #70d4b0; }
+[data-track="audio"] { --track-color: #69b9ed; }
+#track-header {
+  flex: 1 1 max-content;
+  margin-left: 4px;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: #b9bfce;
+}
+#track-header button {
+  padding: 4px 7px;
+  font-size: inherit;
+  color: #e0e4ef;
+}
+#track-count {
+  font: 600 12px monospace;
+  color: var(--mint);
+}
+#track-header span:before {
+  display: inline-block;
+  content: "";
+  vertical-align: middle;
+  width: 11px;
+  height: 4px;
+  border-radius: 3px;
+  margin-right: 4px;
+  background: var(--track-color);
+}
+#lanes.compact {
+  gap: 0;
+  padding-block: 2px;
+  background: #111319;
+  border-radius: 4px;
+  cursor: crosshair;
+}
+#lanes.compact .layer-lane:not(.chosen) {
+  height: 6px;
+  background: transparent;
+}
+#lanes.compact .layer-lane:not(.chosen):hover { background: #282d38; }
+#lanes.compact .layer-lane:not(.chosen) .layer-clip {
+  background: var(--track-color);
+  border: solid #111319;
+  border-width: 1px 0;
+  border-radius: 3px;
+  min-width: 2px;
+  cursor: pointer;
+}
+#lanes.compact .layer-lane:not(.chosen) canvas { display: none; }
+#lanes.compact .layer-lane:not(.chosen) .layer-clip:is(:hover,:focus-visible) {
+  background: white;
+  border-color: white;
+}
+#lanes.compact .chosen { margin-block: 2px; }
+#track-tip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #20232c;
+  box-shadow: 0 4px 18px #0008;
+  border: 1px solid #414758;
+  border-radius: 8px;
+  padding: 7px 10px;
+  max-width: min(330px, 95vw);
+  font-size: 12px;
+}
+#track-tip canvas {
+  flex: none;
+  width: 80px;
+  height: 44px;
+  background: #121419;
+  border-radius: 4px;
+}
+#track-tip strong { overflow-wrap: anywhere; }
+#track-tip small { display: block; margin-top: 4px; }
+.layer-item .stack-actions { display: none; }
+#hierarchy:has([data-mode="frame"][aria-pressed="true"]) .stack-actions {
+  display: grid;
+  flex-shrink: 0;
+}
+.layer-item .stack-actions button.icon {
+  width: 22px;
+  height: 21px;
+  padding: 2px;
+}
+.layer-item .stack-actions svg { width: 14px; height: 14px; }
+#hierarchy:has(.layer-item:not([hidden])) #empty { display: none; }

@@ -1,6 +1,7 @@
 import { $, errorMessage } from "./dom";
 import { setupAudio, setupAudioPanel, waveform } from "./audio";
 import type { Controls } from "./controls";
+import { setupTrackPreview } from "./trackPreview";
 import { iconButton } from "./icons";
 import { createSourceEditor } from "./editor";
 import type {
@@ -72,11 +73,15 @@ interface Row {
   label: HTMLElement;
   lane: HTMLElement;
   spans: Span[];
+  occupied: Span[];
   last?: string;
 }
 type SoundView = AudioInfo & Row;
 type LayerView = LayerInfo &
   Row & {
+    raise: HTMLButtonElement;
+    lower: HTMLButtonElement;
+    thumb: HTMLImageElement;
     box: HTMLElement;
     img: HTMLImageElement | HTMLCanvasElement;
     prefix: string;
@@ -113,6 +118,10 @@ export function setupLayers({
 }: Inspector & { controls: Controls }) {
   const overlay = $("overlay"),
     lanes = $("lanes");
+  const preview = setupTrackPreview();
+  const expand = $("expand-tracks", "button");
+  const compact = () => lanes.classList.contains("compact");
+  let stack: LayerView[] = [];
   const inputs = [...document.querySelectorAll<HTMLInputElement>("[data-prop]")].map(bindProperty);
   let motion: Record<string, Motion> = {};
   const undo: Styles[] = [],
@@ -283,22 +292,29 @@ export function setupLayers({
     item.img.dataset.frame = String(cues ? cues[n] : index);
   }
 
-  // Map the editable source cues onto actual output spans, including repeated cuts.
-  function sourceSpans(item: LayerView, v: LayerStyle) {
-    const lines: Line[] = [];
-    if (!item.media?.fields || !item.media.cues) return lines;
-    const { cues, fields } = item.media;
+  // Projected cue intervals are shared by the source editor, frame list and thin tracks.
+  // The full editable span still includes transparent gaps, so trimming stays lossless.
+  function projectCues(item: LayerView, v: LayerStyle) {
+    const media = item.media;
+    if (!media?.cues || (!media.fields && !media.gaps?.length)) return;
+    const gaps = new Set(media.gaps);
+    if (gaps.size) item.occupied = [];
+    if (media.fields) item.lines = [];
     for (const [a, b] of item.spans) {
       const offset = (v.in_point ?? 0) + nativeFrame(item, a) - v.start;
-      for (let n = mediaTile(item.media, offset); n < cues.length; n++) {
-        const start = Math.max(a, a + cues[n] - offset);
+      for (let n = Math.max(0, mediaTile(media, offset)); n < media.cues.length; n++) {
+        const start = Math.max(a, a + media.cues[n] - offset);
         if (start >= b) break;
-        if (!fields[n]) continue;
-        const end = Math.min(b, a + (cues[n + 1] ?? item.media.stop) - offset);
-        lines.push({ start, end, ...fields[n] });
+        if (gaps.has(n)) continue;
+        const end = Math.min(b, a + (media.cues[n + 1] ?? media.stop) - offset);
+        if (media.fields?.[n]) item.lines!.push({ start, end, ...media.fields[n] });
+        if (gaps.size) {
+          const last = item.occupied.at(-1);
+          if (last && last[1] === start && start > a) last[1] = end;
+          else item.occupied.push([start, end]);
+        }
       }
     }
-    return lines;
   }
 
   const sourceHost = $("cue-source");
@@ -413,7 +429,6 @@ export function setupLayers({
   // Render only changed lines. Keep the previous image until its replacement decodes.
   function syncSources(item: LayerView, v: LayerStyle) {
     if (!item.media?.fields || !v.sources || !item.defaults.sources) return;
-    item.lines = sourceSpans(item, v);
     if (v.sources === item.lastSources) return;
     item.lastSources = v.sources;
     item.edits ??= new Map();
@@ -490,19 +505,27 @@ export function setupLayers({
       editing = video.paused && !document.fullscreenElement;
     lanes.style.setProperty("--head", pct(f));
     sourcePanel(f);
+    const mode = controls.mode();
+    const { start, end } = current();
+    let visible = 0,
+      count = 0;
     for (const item of items) {
       const v = values[item.id],
         span = item.spans.findIndex(([, end]) => f < end),
         active = span >= 0 && item.spans[span][0] <= f;
-      item.row.classList.toggle("active", active);
+      const here =
+        active && (item.occupied === item.spans || item.occupied.some(([a, b]) => a <= f && f < b));
+      if (here) count++;
+      item.row.classList.toggle("active", here);
+      const listed =
+        mode === "all" ||
+        (mode === "frame"
+          ? here
+          : item.occupied.some(([a, b]) => a < end * fps && b > start * fps));
+      if (item.group.hidden === listed) item.group.hidden = !listed;
+      if (listed) visible++;
       if (item.kind === "audio" || "muted" in v) continue;
-      // Explicit gaps pass pointer events through to lower layers.
-      const gap =
-        active &&
-        item.media?.gaps?.includes(
-          mediaTile(item.media, (v.in_point ?? 0) + nativeFrame(item, f) - v.start),
-        );
-      item.box.hidden = !active || !v.visible || !!gap;
+      item.box.hidden = !here || !v.visible;
       if (span >= 0 && v.visible && item.media) paintMedia(item, f, v, span);
       if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
@@ -511,7 +534,34 @@ export function setupLayers({
       );
       item.box.style.pointerEvents = v.locked || blocked || !editing ? "none" : "auto";
     }
+    const summary = visible + " / " + items.length;
+    if ($("layer-count").textContent !== summary) $("layer-count").textContent = summary;
+    if ($("track-count").textContent !== String(count))
+      $("track-count").textContent = String(count);
+    updateStack();
   }
+
+  // In frame mode, step over layers outside the current shot. Z order is still global.
+  function listedStack() {
+    return controls.mode() === "frame" ? stack.filter((item) => !item.group.hidden) : stack;
+  }
+  function updateStack() {
+    const list = listedStack();
+    for (const item of list) {
+      const locked = blocked || values[item.id].locked;
+      const top = locked || list.at(-1) === item;
+      const bottom = locked || list[0] === item;
+      if (item.raise.disabled !== top) item.raise.disabled = top;
+      if (item.lower.disabled !== bottom) item.lower.disabled = bottom;
+    }
+    const item = selected();
+    if (!item || item.kind === "audio") return;
+    const raise = !list.includes(item) || item.raise.disabled;
+    const lower = !list.includes(item) || item.lower.disabled;
+    if ($("raise", "button").disabled !== raise) $("raise", "button").disabled = raise;
+    if ($("lower", "button").disabled !== lower) $("lower", "button").disabled = lower;
+  }
+
   function toggles(eye: HTMLButtonElement, lock: HTMLButtonElement, v: Style, name?: string) {
     const target = name ? " · " + name : "";
     if ("muted" in v) {
@@ -542,7 +592,8 @@ export function setupLayers({
   }
 
   function layout() {
-    const tracks = [...order(), ...items.filter((i) => i.kind === "audio")];
+    stack = order();
+    const tracks = [...stack, ...items.filter((i) => i.kind === "audio")];
     const sounds: Record<string, AudioStyle> = {};
     tracks.forEach((item, i) => {
       const v = values[item.id];
@@ -560,7 +611,11 @@ export function setupLayers({
       item.lane.classList.toggle("chosen", selection === item.id);
       item.lane.classList.toggle("dim", !enabled(v));
       item.spans = spans(item);
-      if (item.kind !== "audio" && item.media?.fields) syncSources(item, visualStyle(item));
+      item.occupied = item.spans;
+      if (item.kind !== "audio") {
+        projectCues(item, visualStyle(item));
+        if (item.media?.fields) syncSources(item, visualStyle(item));
+      }
       item.label.textContent = item.spans.length
         ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
           " · " +
@@ -580,18 +635,38 @@ export function setupLayers({
                 : " · 图片") +
         " · " +
         item.label.textContent;
-      const key = JSON.stringify([item.spans, v.in_point]);
+      const thin = compact() && selection !== item.id;
+      const intervals = thin ? item.occupied : item.spans;
+      const key = JSON.stringify([intervals, v.in_point, thin]);
       if (key === item.last) return;
       item.last = key;
       item.lane.replaceChildren();
-      for (const [a, b] of item.spans) {
+      for (const [a, b] of intervals) {
         const bar = el("button", "layer-clip", item.lane);
         if (item.kind === "audio" && "muted" in v)
           waveform(bar, item, v, [a, b], nativeFrame(item, a) - v.start);
         bar.style.left = pct(a);
         bar.style.width = pct(b - a);
-        bar.title = item.name + "  " + (a / fps).toFixed(2) + " – " + (b / fps).toFixed(2) + " s";
-        bar.setAttribute("aria-label", bar.title);
+        const range = (a / fps).toFixed(2) + " – " + (b / fps).toFixed(2) + " s";
+        bar.setAttribute("aria-label", item.name + " · " + range);
+        bar.onclick = (e) => {
+          if (!e.detail) thin ? inspectFrame(item, a) : pick(item, a);
+        };
+        if (thin) {
+          bar.onpointermove = (e) => {
+            if (drag || e.buttons) return;
+            const f = frameAt(e, a, b);
+            preview.show(e.clientX, e.clientY, item.name, range, thumbnail(item, bar, f));
+          };
+          bar.onpointerleave = preview.hide;
+          bar.onpointerdown = (e) => {
+            if (e.button !== 0 || drag) return;
+            e.preventDefault();
+            inspectFrame(item, frameAt(e, a, b));
+          };
+          continue;
+        }
+        bar.title = bar.getAttribute("aria-label")!;
         el("i", "trim-start", bar).dataset.op = "start";
         el("span", "", bar).textContent = item.name;
         el("i", "trim-end", bar).dataset.op = "end";
@@ -600,9 +675,6 @@ export function setupLayers({
             a,
             b,
           ]);
-        bar.onclick = (e) => {
-          if (!e.detail) pick(item, a);
-        };
       }
     });
     sound.update(version, revision, sounds, audioClock, total / fps);
@@ -760,9 +832,6 @@ export function setupLayers({
     $("layer-locate", "button").textContent = item.spans.length
       ? "定位 " + (item.spans[0][0] / fps).toFixed(2) + "s"
       : "不在成片中";
-    const sorted = order();
-    $("raise", "button").disabled = sorted.at(-1) === item;
-    $("lower", "button").disabled = sorted[0] === item;
     for (const { input, key: k } of inputs) {
       if (input === document.activeElement && !drag) continue;
       if (k === "start" || k === "end") input.valueAsNumber = v[k];
@@ -771,23 +840,54 @@ export function setupLayers({
     }
     if (!("muted" in v)) $("alpha-value").textContent = Math.round(100 * v.opacity) + "%";
   }
-  function update() {
-    if (!items.length) return;
-    const { start, end } = current(),
-      mode = controls.mode();
-    let count = 0;
-    for (const item of items) {
-      item.group.hidden =
-        mode !== "all" &&
-        !item.spans.some(([a, b]) =>
-          mode === "frame" ? a <= now() && now() < b : a < end * fps && b > start * fps,
-        );
-      if (!item.group.hidden) count++;
-    }
-    if (count) $("empty").hidden = true;
-    $("layer-count").textContent = count + " / " + items.length;
-    paint();
+  function frameAt(e: PointerEvent, start = 0, end = total) {
+    const rect = lanes.getBoundingClientRect();
+    return clamp(Math.floor(((e.clientX - rect.left) * total) / rect.width), start, end - 1);
   }
+  function thumbnail(item: Track, bar: HTMLElement, frame: number) {
+    if (item.kind === "audio") {
+      const image = bar.querySelector("canvas");
+      return image ? { image } : undefined;
+    }
+    const media = item.media;
+    if (!media) return { image: item.thumb };
+    const v = visualStyle(item),
+      grid = media.grid,
+      size = grid * grid;
+    const tile = mediaTile(media, (v.in_point ?? 0) + nativeFrame(item, frame) - v.start);
+    const edited = item.edits?.get(tile)?.image;
+    if (edited) return { image: edited };
+    return {
+      image: sheet(item.prefix + "." + Math.floor(tile / size) + ".webp"),
+      grid,
+      tile: tile % size,
+    };
+  }
+  function inspectFrame(item?: Track, frame?: number) {
+    if (!items.length || blocked || drag) return;
+    preview.hide();
+    video.pause();
+    if (item) pick(item, frame);
+    else {
+      if (frame !== undefined) seek(frame / fps);
+      if (selection && !selected()?.occupied.some(([a, b]) => a <= now() && now() < b)) clear();
+    }
+    controls.showFrame();
+  }
+  lanes.onpointerdown = (e) => {
+    if (e.button !== 0 || e.defaultPrevented || !compact()) return;
+    e.preventDefault();
+    inspectFrame(undefined, frameAt(e));
+  };
+  $("frame-tracks", "button").onclick = () => inspectFrame();
+  expand.onclick = () => {
+    if (drag) return;
+    const thin = lanes.classList.toggle("compact");
+    expand.setAttribute("aria-pressed", String(!thin));
+    expand.textContent = thin ? "展开全部轨道" : "压缩轨道";
+    preview.hide();
+    layout();
+  };
   function refresh() {
     sampleChanged();
     layout();
@@ -806,7 +906,7 @@ export function setupLayers({
     selection = item.id;
     if (frame !== undefined) seek(frame / fps);
     refresh();
-    if (item.kind === "audio" || item.media?.fields) $("tools").closest("aside")!.scrollTop = 0;
+    $("tools").closest("aside")!.scrollTop = 0;
   }
   function locate(item: Track) {
     pick(item, item.spans[0]?.[0]);
@@ -833,14 +933,17 @@ export function setupLayers({
     record(old);
     refresh();
   }
-  function reorder(direction: number) {
-    const item = selected();
-    if (!item || item.kind === "audio") return;
-    const list = order(),
-      i = list.indexOf(item),
-      j = i + direction;
-    if (!list[j] || blocked || values[item.id].locked) return;
-    [list[i], list[j]] = [list[j], list[i]];
+  function reorder(direction: number, item = selected()) {
+    if (!item || item.kind === "audio" || blocked || drag || values[item.id].locked) return;
+    const shown = listedStack(),
+      i = shown.indexOf(item);
+    const neighbor = shown[i + direction];
+    if (i < 0 || !neighbor) return;
+    video.pause();
+    const list = [...stack];
+    const target = list.indexOf(neighbor);
+    list.splice(list.indexOf(item), 1);
+    list.splice(target, 0, item);
     const old = values;
     values = { ...old };
     // A total order also handles equal script z values.
@@ -1066,6 +1169,7 @@ export function setupLayers({
     panel();
   }
   function load(s: ReadyStatus) {
+    preview.hide();
     drag = null;
     const m = s.meta;
     if (version !== s.version) {
@@ -1098,19 +1202,30 @@ export function setupLayers({
         group,
         row,
         spans: [],
+        occupied: [],
         label: el("small", "", desc),
         eye: el("button", "quick-eye", group),
         lock: el("button", "quick-lock", group),
         lane: el("div", "layer-lane", lanes),
       };
       common.lane.dataset.layer = info.id;
+      common.lane.dataset.track =
+        info.kind === "audio"
+          ? "audio"
+          : info.media?.fields
+            ? "graphic"
+            : info.media && !info.media.cues
+              ? "video"
+              : "image";
       common.eye.onclick = () => edit(togglePatch(values[info.id]), info.id);
       common.lock.onclick = () => edit({ locked: !values[info.id].locked }, info.id);
       function bind(item: Track) {
         row.onclick = () =>
           pick(
             item,
-            item.spans.some(([a, b]) => a <= now() && now() < b) ? undefined : item.spans[0]?.[0],
+            item.occupied.some(([a, b]) => a <= now() && now() < b)
+              ? undefined
+              : (item.occupied[0]?.[0] ?? item.spans[0]?.[0]),
           );
         return item;
       }
@@ -1140,7 +1255,15 @@ export function setupLayers({
         img.draggable = false;
         img.src = thumb.src;
       }
+      const actions = el("div", "stack-actions", group);
+      const raise = el("button", "", actions),
+        lower = el("button", "", actions);
+      iconButton(raise, "raise", "上移一层 · " + info.name);
+      iconButton(lower, "lower", "下移一层 · " + info.name);
       const item: LayerView = {
+        thumb,
+        raise,
+        lower,
         ...info,
         ...common,
         box,
@@ -1149,6 +1272,8 @@ export function setupLayers({
         defaults: readStyle(info.defaults),
         legacy: !!info.defaults.texts,
       };
+      raise.onclick = () => reorder(1, item);
+      lower.onclick = () => reorder(-1, item);
       // Older running services serve new static files alongside v1 metadata.
       const media = info.media;
       if (item.legacy && media?.cues && (media.markup || media.html)) {
@@ -1170,7 +1295,11 @@ export function setupLayers({
       items.some((item) => item.kind !== "audio" && item.media?.live),
     );
     if (!selected()) selection = null;
-    $("layer-tools").hidden = $("layer-library").hidden = $("layer-tracks").hidden = !items.length;
+    $("track-header").hidden =
+      $("layer-tools").hidden =
+      $("layer-library").hidden =
+      $("layer-tracks").hidden =
+        !items.length;
     accept(s);
     fit();
   }
@@ -1316,7 +1445,7 @@ export function setupLayers({
     load,
     status,
     block,
-    update,
+    inspectFrame,
     paint,
     clear,
     key,
@@ -1326,7 +1455,7 @@ export function setupLayers({
     reviewTarget() {
       const item = selected(),
         frame = now();
-      if (!item?.spans.some(([a, b]) => a <= frame && frame < b)) return null;
+      if (!item?.occupied.some(([a, b]) => a <= frame && frame < b)) return null;
       const cue =
         item.kind === "audio"
           ? undefined

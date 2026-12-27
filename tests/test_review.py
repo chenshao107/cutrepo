@@ -10,6 +10,39 @@ import time
 from urllib.request import urlopen
 
 
+def check_compact_tracks(page):
+    score = page.locator('.layer-lane[data-layer=score]')
+    spark = page.locator('.layer-lane[data-layer=sparks]')
+    bar = score.locator('.layer-clip')
+    assert score.bounding_box()['height'] <= 6
+    bar.hover()
+    page.wait_for_selector('#track-tip:visible')
+    assert '着陆得分' in page.inner_text('#track-tip')
+    page.wait_for_function("""() => document.querySelector('#track-tip canvas')
+        .getContext('2d').getImageData(0,0,160,88).data.some(x=>x)""")
+    bar.click()
+    assert 4.7 < page.evaluate('video.currentTime') < 4.9
+    assert page.inner_text('#track-count') == '2'
+    assert page.is_hidden('#track-tip')
+    assert page.get_attribute('[data-mode=frame]', 'aria-pressed') == 'true'
+    assert score.bounding_box()['height'] >= 26 and spark.bounding_box()['height'] <= 6
+    assert page.is_hidden('#layer-commit')
+    page.click('#expand-tracks')
+    assert spark.bounding_box()['height'] >= 26
+    page.click('#expand-tracks')
+    assert spark.bounding_box()['height'] <= 6
+    page.click('#layer-close')
+    assert score.bounding_box()['height'] <= 6
+    page.click('[data-mode=all]')
+    page.click('#ruler',position={'x':10,'y':8})
+    assert page.get_attribute('[data-mode=frame]', 'aria-pressed') == 'true'
+    assert page.inner_text('#track-count') == '0'
+    assert page.locator('.layer-item:visible').count() == 0
+    page.click('[data-mode=all]')
+    page.click('#reset')
+    print('PASS compact track preview, direct seek, focused expansion and frame list')
+
+
 def check_layers(root, page):
     def drag(selector, dx, dy):
         node = page.locator(selector)
@@ -179,6 +212,7 @@ def check(root, browser, url):
     page.goto(url)
     page.wait_for_function('video.readyState >= 2')
     page.on("pageerror", lambda error: print("Browser error", error))
+    check_compact_tracks(page)
     check_layers(root, page)
     assert page.locator('.field').count() == 7
     assert page.locator('.field:visible').count() == 0

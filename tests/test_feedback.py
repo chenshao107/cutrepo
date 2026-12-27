@@ -79,7 +79,12 @@ def build():
 ui.html('title','字幕',{
     0: ('first', 'ABC'),
     1: ('next', 'DEF'),
-}, size=(220,80))
+    4: None,
+    5: ('last', 'GHI'),
+}, size=(220,80), z=3)
+from PIL import Image
+ui.layer('other', '另一镜', Image.new('RGBA',(32,32),'blue'), start=4, end=5, z=2)
+ui.layer('base', '底色', Image.new('RGBA',(32,32),'red'), z=1)
 """
 
 
@@ -89,7 +94,26 @@ def browser_check(page, url, root):
     page.set_default_timeout(12000)
     page.goto(url)
     page.wait_for_function('video.readyState >= 2')
+    # Empty cues leave holes in the overview. A frame move skips an intervening
+    # layer from a different shot, and is still a single undoable global change.
+    assert page.locator('.layer-lane[data-layer=title] .layer-clip').count()==2
+    page.evaluate('video.currentTime=4.5')
+    page.click('#frame-tracks')
+    assert page.locator('.layer-row[data-layer=title]').is_hidden()
+    assert page.locator('.sticker[data-layer=title]').is_hidden()
+    assert page.inner_text('#track-count')=='2'
+    page.evaluate('video.currentTime=1.5')
+    page.wait_for_selector('.layer-row[data-layer=title]')
+    base = page.locator('.layer-item:has([data-layer=base])')
+    page.wait_for_selector('.layer-row[data-layer=other]',state='hidden')
+    base.locator('[data-icon=raise]').click()
+    assert page.locator('.sticker[data-layer=base]').evaluate('e=>e.style.zIndex')=='3'
+    assert base.locator('[data-icon=raise]').is_disabled()
+    page.click('#layer-undo')
+    assert page.locator('.sticker[data-layer=base]').evaluate('e=>e.style.zIndex')=='1'
+    assert page.is_hidden('#layer-commit')
     page.click('[data-layer="title"].layer-row')
+    assert page.locator('.layer-lane[data-layer=title] .layer-clip').count()==1
     page.evaluate('video.currentTime = 1.5')
     page.wait_for_function('!video.seeking')
     page.keyboard.press('m')

@@ -15,6 +15,7 @@ let ver = "",
   b = 0,
   loop = false,
   drag: number | null = null,
+  ranged = false,
   timer: number,
   ready = false;
 const fmt = (t: number) => {
@@ -96,7 +97,7 @@ function draw() {
     if (controls.dirty() || layers.dirty() || cuts.hasDraft()) hideFocus();
     controls.filter();
     cuts.update();
-    layers.update();
+    layers.paint();
     showLocations();
   }
   $("clock").textContent = fmt(clamp(v.currentTime));
@@ -232,6 +233,7 @@ ruler.onpointerdown = (e) => {
   if (!ready) return;
   v.pause();
   ruler.setPointerCapture(e.pointerId);
+  ranged = false;
   drag = pos(e);
   seek(drag);
 };
@@ -239,12 +241,14 @@ ruler.onpointermove = (e) => {
   if (drag === null) return;
   let t = pos(e);
   if (t !== drag) {
+    ranged = true;
     a = Math.min(drag, t);
     b = Math.max(drag, t);
     seek(t);
   }
 };
 ruler.onpointerup = () => {
+  if (drag !== null && !ranged) layers.inspectFrame();
   drag = null;
   draw();
 };

@@ -378,10 +378,22 @@
               <option value="source">跟随原片</option>
               <option value="output">固定成片</option>
             </select>
+            <div class="row" id="track-header" hidden>
+              <button id="frame-tracks" title="查看播放头处的图层与音频">当前帧 <b id="track-count">0</b></button>
+              <span data-track="graphic">图文</span>
+              <span data-track="image">图片</span>
+              <span data-track="video">视频</span>
+              <span data-track="audio">音频</span>
+              <button class="right" id="expand-tracks" aria-pressed="false" aria-controls="lanes">展开全部轨道</button>
+            </div>
             <small id="png-message" role="status"></small>
           </div>
           <div id="layer-tracks" hidden>
-            <div id="lanes"></div>
+            <div id="lanes" class="compact" aria-label="叠加轨与音轨"></div>
+            <div id="track-tip" role="tooltip" hidden>
+              <canvas width="160" height="88"></canvas>
+              <div><strong></strong><small></small></div>
+            </div>
           </div>
           <div class="toolbar" id="range-tools">
             <button id="markIn" data-icon="mark-in" title="设置入点 · I">入点</button>

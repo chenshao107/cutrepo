@@ -340,6 +340,39 @@
           </div>
         </div>
       </div>
+      <details id="edit" class="panel" open>
+        <summary>
+          剪辑轨 <small id="cut-summary"></small><small id="cut-status"></small>
+        </summary>
+        <div id="segments"></div>
+        <div class="toolbar">
+          <button id="split">按播放头切开</button>
+          <button id="remove-range">删除选区</button>
+          <button id="keep-range">仅留选区</button>
+          <button id="undo-cut">撤销</button>
+          <button id="original">恢复原片</button>
+        </div>
+        <div class="toolbar">
+          <button id="left">前移</button><button id="right">后移</button>
+          <button id="duplicate">复制</button
+          ><button id="remove-clip">删除片段</button>
+        </div>
+        <form id="cut-fields">
+          <fieldset id="trim-fields">
+            <label
+              >源入帧 <input id="in-frame" type="number" min="0" required
+            /></label>
+            <label
+              >源出帧 <input id="out-frame" type="number" required
+            /></label>
+            <button>修剪</button>
+          </fieldset>
+        </form>
+        <div id="cut-actions" class="row" hidden>
+          <button id="discard-cut">放弃草稿</button>
+          <button id="save-cut" class="primary right">应用剪辑</button>
+        </div>
+      </details>
       <div id="chapters"></div>
       <p class="muted">
         拖动时间尺选段，单击定位。空格播放或暂停，← / →
@@ -400,6 +433,7 @@
       <div id="notes"></div>
     </aside>
   </main>
+  <script src="/timeline.js"></script>
   <script src="/controls.js"></script>
   <script>
     const $ = (id) => document.getElementById(id),
@@ -448,9 +482,13 @@
       fps: () => F,
       changed: draw,
     });
+    const cuts = setupTimeline({ video: v, current: state, select, controls });
     function draw() {
       if (!D) return;
-      if (ready) controls.filter();
+      if (ready) {
+        controls.filter();
+        cuts.update();
+      }
       $("clock").textContent = fmt(clamp(v.currentTime));
       $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";
       $("area").style.left = (a / D) * 100 + "%";
@@ -676,6 +714,10 @@
         b = D;
       } else b = Math.min(b, D);
       controls.load(m.controls || [], D);
+      if (cuts.load(m, s.version)) {
+        a = 0;
+        b = D;
+      }
       $("title").textContent = m.title;
       $("total").textContent = "/ " + fmt(D);
       $("spec").textContent = m.size.join(" × ") + "  /  " + F + " FPS";
@@ -711,6 +753,7 @@
         $("error").textContent = s.error || "";
         if (s.version && s.version !== ver) load(s);
         controls.status(s);
+        cuts.status(s);
         notes(s.notes);
       } catch {
         $("status").textContent = "● 连接中断";

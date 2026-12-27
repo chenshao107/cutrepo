@@ -10,6 +10,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ui
+import timeline
 from worker import Worker
 
 worker = Worker()
@@ -22,7 +23,7 @@ status = {'busy': True, 'error': None}
 
 
 def changes():
-    files = [ui.PARAMS]
+    files = [ui.PARAMS, timeline.FILE]
     for folder in ('assets', 'scenes', 'effects', 'analysis'):
         files.extend(p for p in Path(folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
     files.extend(p for p in Path('.').glob('*.py') if p.name not in ('server.py', 'worker.py', 'test_review.py'))
@@ -102,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == '/':
             return self.reply(Path('web/index.html').read_bytes(), 'text/html; charset=utf-8')
-        if self.path in ('/controls.js', '/controls.css'):
+        if self.path in ('/controls.js', '/controls.css', '/timeline.js'):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((Path('web') / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         if self.path == '/status':
@@ -173,13 +174,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.local() or self.headers.get('Content-Type') != 'application/json':
             return self.send_error(403)
-        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame'):
+        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame', '/timeline'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
             if not 0 < length <= 16384:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
+            if self.path == '/timeline':
+                with lock:
+                    if (status['busy'] or not status.get('version')
+                            or data['version'] != status['version']):
+                        return self.send_error(409)
+                    source = status['meta']['timeline']
+                    if not isinstance(data.get('segments'), list):
+                        return self.send_error(400)
+                    edit = timeline.Timeline(source['fps'], source['frames'], data['segments'])
+                    if edit.segments == [[0, edit.frames]]:
+                        timeline.FILE.unlink(missing_ok=True)
+                    else:
+                        atomic_json(timeline.FILE, edit.data())
+                    status.update(busy=True, error=None)
+                return self.reply({'ok': True})
             if self.path in ('/frame', '/parameters'):
                 try:
                     return self.control(data)
@@ -197,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError
                     record = dict(version=data['version'], time=t, start=a, end=b,
                                   fps=meta['fps'], entry='main.py')
+                    edit = timeline.Timeline(**meta['timeline'])
+                    record['build_time'] = edit.source_time(min(t, (edit.length-1)/edit.fps))
                     selected = data.get('object')
                     if selected is not None:
                         if selected not in [spec['object']['id'] for spec in meta['controls']]:

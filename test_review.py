@@ -132,13 +132,57 @@ def check(root, browser):
     page.on('dialog', lambda dialog: dialog.accept())
     page.get_by_text('删除', exact=True).first.click()
     page.wait_for_selector('article', state='detached')
+    # Build a draft without editing Python. The first chapter is [0,96).
+    page.get_by_text('02　撞击', exact=True).click()
+    page.click('#split')
+    assert page.locator('#segments button').count() == 2
+    page.get_by_text('03　放大回放', exact=True).click()
+    page.click('#split')
+    assert page.locator('#segments button').count() == 3
+    page.click('#undo-cut')
+    page.click('#left')
+    page.click('#duplicate')
+    page.click('#undo-cut')
+    page.click('#remove-clip')
+    page.click('#undo-cut')
+    page.locator('#segments button').first.click()
+    page.fill('#out-frame','132')
+    page.click('#trim-fields button')
+    page.click('#save-cut')
+    page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-5.5)<0.05")
+    assert json.loads((root/'timeline.json').read_text())['segments'] == [[96,132],[0,96]]
+    page.click('[data-mode="frame"]')
+    page.click('#reset')
+    assert page.locator('[data-object="hit"]').is_visible()
+    assert not page.locator('[data-object="freeze"]').is_visible()
+    page.click('[data-object="hit"]')
+    page.click('#locate')
+    page.wait_for_timeout(400)
+    assert abs(json.loads(state.read_text())['build_time']-4-1/24) < .002
+    page.fill('[data-key="hit.power"]','22')
+    page.wait_for_selector('#still:visible')
+    page.click('#discard')
+    page.get_by_text('01　撞击', exact=True).click()
+    page.click('#remove-range')
+    page.click('#save-cut')
+    page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-4)<0.05")
+    page.click('#original')
+    page.click('#save-cut')
+    page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-9)<0.05")
+    assert not (root/'timeline.json').exists()
+    page.click('[data-mode="all"]')
+    page.click('[data-object="hit"]')
+    page.fill('[data-key="hit.power"]','40')
+    page.wait_for_selector('#still:visible')
+    print('PASS cut, reorder, trim, feedback mapping, delete range and restore')
+
 
 
 if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
-        for item in ('main.py','render.py','server.py','worker.py','ui.py'):
+        for item in ('timeline.py','main.py','render.py','server.py','worker.py','ui.py'):
             shutil.copy(item, root)
         for folder in ('assets','web'):
             shutil.copytree(folder, root / folder)

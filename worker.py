@@ -11,7 +11,9 @@ def serve(pipe):
         import ui
         from PIL import Image
 
-        clip = main.build()
+        from timeline import Timeline
+        source = main.build()
+        clip = Timeline.for_clip(source).apply(source)
         while True:
             t, values = pipe.recv()
             try:

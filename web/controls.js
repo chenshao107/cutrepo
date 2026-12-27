@@ -84,6 +84,7 @@ function setupControls({ video, seek, current, fps, changed }) {
   function preview() {
     video.pause();
     dirty = specs.some((s) => values[s.id] !== s.value);
+    changed();
     buttons();
     if (dirty) {
       if (still.hidden) message("正在试调当前帧…");
@@ -150,7 +151,9 @@ function setupControls({ video, seek, current, fps, changed }) {
   const inspector = el("inspector");
 
   function active(obj, t) {
-    return obj.start <= t && t < (obj.end ?? duration);
+    return (obj.spans || [[obj.start, obj.end ?? duration]]).some(
+      ([a, b]) => a <= t && t < b,
+    );
   }
 
   function filter() {
@@ -161,10 +164,13 @@ function setupControls({ video, seek, current, fps, changed }) {
     for (const obj of objects.values()) {
       const here = active(obj, t);
       const visible =
-        mode === "all" ||
-        (mode === "frame"
-          ? here
-          : obj.start < end && (obj.end ?? duration) > start);
+        obj.spans?.length !== 0 &&
+        (mode === "all" ||
+          (mode === "frame"
+            ? here
+            : (obj.spans || [[obj.start, obj.end ?? duration]]).some(
+                ([a, b]) => a < end && b > start,
+              )));
       if (visible) count++;
       if (obj.row.hidden === visible) obj.row.hidden = !visible;
       if (obj.row.classList.contains("active") !== here)
@@ -310,7 +316,11 @@ function setupControls({ video, seek, current, fps, changed }) {
       }
       field(spec, obj.target);
     }
-    show(objects.has(selected) ? selected : null);
+    show(
+      objects.has(selected) && objects.get(selected).spans?.length !== 0
+        ? selected
+        : null,
+    );
     message(stale ? "工程已更改，已清除未应用的试调。" : "");
   }
 
@@ -339,6 +349,7 @@ function setupControls({ video, seek, current, fps, changed }) {
     load,
     filter,
     selected: () => selected,
+    dirty: () => dirty,
     seek: paint,
     canPlay() {
       if (dirty) message("请先应用或撤销试调，再播放视频。");

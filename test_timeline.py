@@ -1,0 +1,49 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import numpy as np
+from moviepy import AudioClip, VideoClip
+
+from timeline import Timeline
+
+
+class TimelineTest(unittest.TestCase):
+    def test_frame_and_audio(self):
+        sound = AudioClip(lambda t: t, duration=0.8, fps=48000)
+        source = VideoClip(lambda t: np.full((2,2,3),round(t*30),dtype=np.uint8),
+                           duration=1).with_fps(30).with_audio(sound)
+        edit = Timeline(30,30,[[21,30],[2,6],[2,6]])
+        video = edit.apply(source)
+        frames = [int(f[0,0,0]) for f in video.iter_frames()]
+        self.assertEqual(frames, list(range(21,30))+[2,3,4,5]*2)
+        sound_times = np.array([0, .2, .3, .31, 13/30])
+        np.testing.assert_allclose(video.audio.get_frame(sound_times),
+                                   [.7,0,2/30,2/30+.01,2/30])
+        self.assertAlmostEqual(source.duration,1)
+
+    def test_metadata(self):
+        edit = Timeline(10,50,[[30,40],[0,20],[30,40]])
+        spec = dict(object=dict(start=3,end=4,at=3.5),at=None)
+        other = spec.copy()
+        data = edit.metadata([spec, other], [(0,'A'),(3,'B')])
+        self.assertEqual(data['chapters'], [(0,'B'),(1,'A'),(3,'B')])
+        self.assertEqual(spec['object']['spans'], [[0,1],[3,4]])
+        self.assertEqual(spec['object'], other['object'])
+        self.assertEqual(spec['object']['at'], .5)
+        self.assertEqual(list(edit.project(2,3)), [])
+
+    def test_validation(self):
+        for cuts in [[], [[0,11]], [[-1,2]], [[5,5]], [[1.1,3]], [[True,2]]]:
+            with self.assertRaises(ValueError):
+                Timeline(24,10,cuts)
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'timeline.json'
+            path.write_text(json.dumps(Timeline(24,10).data()))
+            with self.assertRaises(ValueError):
+                Timeline.for_clip(VideoClip(duration=2).with_fps(24),path)
+
+
+if __name__ == '__main__':
+    unittest.main()

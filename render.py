@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import ui
 import main
+from timeline import Timeline
 
 
 def render():
@@ -18,6 +19,8 @@ def render():
     clip = main.build()
     if not all(v and math.isfinite(v) and v > 0 for v in (clip.fps, clip.duration)):
         raise ValueError('build() must return a finite clip with a positive fps')
+    edit = Timeline.for_clip(clip)
+    clip = edit.apply(clip)
     dest = args.output
     dest.parent.mkdir(parents=True, exist_ok=True)
     if args.frame is not None:
@@ -39,7 +42,8 @@ def render():
                                         '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
                          logger=None)
     if args.preview:
-        data = dict(controls=ui.describe(), title=getattr(main,'TITLE','main.py'), chapters=getattr(main,'CHAPTERS',[]),
+        data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
+                    title=getattr(main, 'TITLE', 'main.py'),
                     fps=clip.fps, duration=clip.duration, size=list(map(int,clip.size)))
         dest.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False))
 

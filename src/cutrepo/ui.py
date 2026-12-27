@@ -150,6 +150,12 @@ def layer(id, name, source, **properties):
     return item
 
 
+def video(id, name, source, *, in_point=0, process=None, **properties):
+    """Declare a silent overlay. Time arguments are seconds. process(RGB) may return RGBA."""
+    from .video import Video
+    return layer(id, name, Video(source, in_point, process), **properties)
+
+
 class Slider:
     """Numeric field of a reusable Python motion component."""
     def __init__(self, label, *, default, min, max, step=1):

@@ -1,4 +1,4 @@
-// Still images are rendered over the clean video. No frame request on pointer move.
+// Overlay media follow the plate clock, including during manual seeks and cuts.
 function setupLayers({ video, seek, current, controls, changed }) {
   const $ = (id) => document.getElementById(id);
   const overlay = $("overlay"),
@@ -95,6 +95,88 @@ function setupLayers({ video, seek, current, controls, changed }) {
     style.transform = "translate(-50%, -50%) rotate(" + v.rotation + "deg)";
     item.img.style.opacity = v.opacity;
   }
+  // One clock for the plate and all overlays. Fetch only the current and next
+  // sheet, even for a long take. Copies share the same browser image cache.
+  const sheets = new Map();
+  function sheet(url) {
+    let image = sheets.get(url);
+    if (!image) {
+      image = new Image();
+      image.onload = paint;
+      image.onerror = () => {
+        if (sheets.has(url))
+          $("png-message").textContent = "视频图层读取失败，请刷新工程";
+      };
+      image.src = url;
+    }
+    sheets.delete(url);
+    sheets.set(url, image);
+    // Keep room for two sheets per layer to avoid evicting in-flight images
+    // when many videos are visible at once.
+    if (sheets.size > Math.max(8, 2 * items.length))
+      sheets.delete(sheets.keys().next().value);
+    return image;
+  }
+  function paintVideo(item, f, v) {
+    const { first, stop, width, height, grid } = item.media;
+    const index = v.in_point + nativeFrame(item, f) - v.start;
+    if (item.drawn === index) return;
+    const n = index - first,
+      count = grid * grid;
+    const chunk = Math.floor(n / count);
+    const url = (part) => item.prefix + "." + part + ".webp";
+    const image = sheet(url(chunk));
+    if ((chunk + 1) * count < stop - first) sheet(url(chunk + 1));
+    const ctx = item.img.getContext("2d");
+    ctx.clearRect(0, 0, width, height);
+    item.drawn = null;
+    delete item.img.dataset.frame;
+    if (!image.complete || !image.naturalWidth) return;
+    const tile = n % count;
+    ctx.drawImage(
+      image,
+      (tile % grid) * width,
+      Math.floor(tile / grid) * height,
+      width,
+      height,
+      0,
+      0,
+      width,
+      height,
+    );
+    item.drawn = index;
+    item.img.dataset.frame = index;
+  }
+  function trim(item, v, edge, target) {
+    if (edge === "start") {
+      const start = clamp(
+        target,
+        item.media ? Math.max(0, v.start + item.media.first - v.in_point) : 0,
+        v.end - 1,
+      );
+      return item.media
+        ? { start, in_point: v.in_point + start - v.start }
+        : { start };
+    }
+    let last = Math.max(limit(item), v.start + 1);
+    if (item.media)
+      last = Math.min(last, v.start + item.media.stop - v.in_point);
+    return { end: clamp(target, v.start + 1, last) };
+  }
+  $("media-in").onchange = (event) => {
+    const input = event.target;
+    const v = values[selection];
+    const next = Number.isFinite(input.valueAsNumber)
+      ? clamp(
+          Math.round(input.valueAsNumber),
+          Number(input.min),
+          Number(input.max),
+        )
+      : v.in_point;
+    input.value = next;
+    if (next !== v.in_point) edit({ in_point: next });
+  };
+
   function paint() {
     if (!items.length) return;
     const f = now(),
@@ -104,6 +186,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const v = values[item.id],
         active = item.spans.some(([a, b]) => a <= f && f < b);
       item.box.hidden = !active || !v.visible;
+      if (active && v.visible && item.media) paintVideo(item, f, v);
       if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
         "chosen",
@@ -128,6 +211,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item.lane.classList.toggle("dim", !v.visible);
       item.spans = spans(item);
       item.label.textContent =
+        (item.media ? "视频 · " : "") +
         (v.locked ? "锁定 · " : "") +
         (!v.visible ? "隐藏 · " : "") +
         (item.spans.length
@@ -265,6 +349,14 @@ function setupLayers({ video, seek, current, controls, changed }) {
       : "恢复脚本默认值";
     $("duplicate-layer").disabled = $("remove-png").disabled =
       dirty() || blocked;
+    $("media-panel").hidden = !item.media;
+    if (item.media) {
+      const input = $("media-in");
+      input.min = item.media.first;
+      input.max = item.media.stop - (v.end - v.start);
+      if (input !== document.activeElement || drag) input.value = v.in_point;
+      $("media-out").value = v.in_point + v.end - v.start;
+    }
     motionPanel(item, v);
     $("layer-anchor").textContent =
       (item.anchor === "source" ? "原工程" : "成片") +
@@ -381,13 +473,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const v = values[selection];
       if (k === "scale") x = clamp(x / 100, 0.001, 100);
       if (k === "opacity") x = clamp(x / 100, 0, 1);
-      if (k === "start") x = clamp(Math.round(x), 0, v.end - 1);
-      if (k === "end")
-        x = clamp(
-          Math.round(x),
-          v.start + 1,
-          Math.max(limit(selected()), v.start + 1),
-        );
+      if (k === "start" || k === "end")
+        return edit(trim(selected(), v, k, Math.round(x)));
       edit({ [k]: round(clamp(x, -1e8, 1e8)) });
     };
     if (input.type === "range") input.oninput = apply;
@@ -484,10 +571,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (!delta) return {};
     if (op === "end") {
       const last = nativeFrame(item, clamp(b - 1 + delta, 0, total - 1));
-      return { end: Math.max(v.start + 1, last + 1) };
+      return trim(item, v, "end", last + 1);
     }
     const first = nativeFrame(item, clamp(a + delta, 0, total - 1));
-    if (op === "start") return { start: Math.min(first, v.end - 1) };
+    if (op === "start") return trim(item, v, "start", first);
     const start = clamp(
       v.start + first - nativeFrame(item, a),
       0,
@@ -584,7 +671,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
   function load(s) {
     drag = null;
     const m = s.meta;
-    if (version !== s.version) motion = s.motion || {};
+    if (version !== s.version) {
+      motion = s.motion || {};
+      sheets.clear();
+    }
     version = s.version;
     geometry = m.timeline;
     [W, H] = m.canvas || m.size;
@@ -610,12 +700,20 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item.label = el("small", "", desc);
       const box = (item.box = el("div", "sticker", overlay));
       box.dataset.layer = info.id;
-      const img = (item.img = el("img", "", box));
-      img.alt = info.name;
-      img.draggable = false;
-      img.src = thumb.src = info.imported
+      item.prefix = "./" + s.version + "." + info.index;
+      thumb.src = info.imported
         ? "./stickers/" + info.prototype + ".png"
-        : "./" + s.version + "." + info.index + ".png";
+        : item.prefix + ".png";
+      const img = (item.img = el(info.media ? "canvas" : "img", "", box));
+      if (info.media) {
+        img.width = info.media.width;
+        img.height = info.media.height;
+        img.setAttribute("aria-label", info.name);
+      } else {
+        img.alt = info.name;
+        img.draggable = false;
+        img.src = thumb.src;
+      }
       for (const pos of ["nw", "ne", "sw", "se", "turn"]) {
         const handle = el("i", pos, box);
         handle.dataset.op = pos === "turn" ? "rotation" : "scale";

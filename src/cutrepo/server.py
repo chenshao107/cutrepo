@@ -93,6 +93,10 @@ class Handler(BaseHTTPRequestHandler):
                     except (ValueError, TypeError, KeyError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)
             return self.reply(data)
+        if re.fullmatch(r'/[0-9]+[.][0-9]+[.][0-9]+[.]webp', self.path):
+            path = self.session.store.cache / self.path[1:]
+            if path.is_file():
+                return self.reply(path.read_bytes(), 'image/webp')
         if re.fullmatch(r'/[0-9]+[.]motion[.]json', self.path):
             path = self.session.store.cache / self.path[1:]
             if path.is_file():

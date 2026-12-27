@@ -19,6 +19,14 @@ def render():
     if args.interactive and not args.preview:
         parser.error('--interactive requires --preview')
     project, source, stack = build()
+    try:
+        export(args, parser, project, source, stack)
+    finally:
+        stack.close()
+        source.close()
+
+
+def export(args, parser, project, source, stack):
     import main
     edit = project.timeline
     clip = edit.apply(source)

@@ -21,6 +21,7 @@
   cursor: move;
   touch-action: none;
 }
+.sticker canvas,
 .sticker img {
   width: 100%;
   height: 100%;

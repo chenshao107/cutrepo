@@ -443,6 +443,13 @@
               <label>入帧<input type="number" min="0" data-prop="start" /></label>
               <label>出帧（不含）<input type="number" min="1" data-prop="end" /></label>
             </div>
+            <section id="media-panel" hidden>
+              <h3>视频素材 · 静音</h3>
+              <div class="layer-grid">
+                <label>素材入帧<input id="media-in" type="number" step="1"></label>
+                <label>素材出帧（不含）<input id="media-out" type="number" readonly></label>
+              </div>
+            </section>
             <div class="row layer-bar">
               <button id="layer-reset">恢复脚本默认值</button>
               <button id="duplicate-layer">复制图层</button>

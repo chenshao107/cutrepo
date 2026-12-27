@@ -45,7 +45,12 @@ def check(browser, root):
     print('PASS home, create and CLI reuse')
     b = root/'另一个'
     subprocess.run([CLI, 'init', str(b)], check=True)
-    (b/'main.py').write_text((b/'main.py').read_text().replace('duration=3','duration=2'))
+    # Use the first project's rendered video as a silent overlay in the second.
+    with urlopen(first + fetch(first+'status')['version'] + '.mp4') as video:
+        (b/'overlay.mp4').write_bytes(video.read())
+    (b/'main.py').write_text((b/'main.py').read_text().replace('duration=3','duration=2') +
+        "\nfrom cutrepo import ui\n"
+        "ui.video('take', 'Take', 'overlay.mp4', start=0, end=1.5, in_point=.25)\n")
     other = browser.new_page()
     other.goto(BASE)
     other.click('#open')
@@ -60,6 +65,18 @@ def check(browser, root):
     assert one['notes'][0]['text']=='Only A' and two['notes']==[]
     assert not (b/'.review/notes.json').exists()
     assert len(json.loads(run('list')))==2
+    other.click('.layer-row[data-layer="take"]')
+    other.evaluate('video.currentTime = 1')
+    canvas = '.sticker[data-layer="take"] canvas[data-frame="30"]'
+    other.wait_for_selector(canvas)
+    other.fill('[data-prop="start"]', '5')
+    other.press('[data-prop="start"]', 'Tab')
+    assert other.input_value('#media-in') == '11'
+    other.wait_for_selector(canvas)
+    other.click('#layer-save')
+    other.wait_for_selector('#layer-commit', state='hidden')
+    assert fetch(second+'status')['layerValues']['take']['in_point'] == 11
+    print('PASS second video seek, head trim and persisted source offset')
     (b/'main.py').write_text('raise ValueError("intentional")')
     other.wait_for_selector('#error:visible')
     assert fetch(first+'status')['version']==one['version']

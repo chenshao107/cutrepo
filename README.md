@@ -185,9 +185,27 @@ ui.layer("bonus", "额外奖励", "assets/score.png",
 - `ui.Motion` 的滑块只在选中该实例时显示。调整时由本机 Python 进程重新采样，浏览器继续使用原视频。也可直接传入普通函数。
 - `motion(t)` 的 t 是距该图层入点的秒数。可返回 `dx`、`dy`、`rotation` 增量和 `scale`、`opacity` 倍数。函数应当确定且轻量，按脚本声明的时长逐帧采样，向后拉长超出采样范围时保持最后的姿态。浏览器使用这些样本，Python 导出时按同一函数计算。
 - 网页保存相对脚本的位移、旋转增量和缩放倍数，其余改动按绝对值保存。保留 ID 即可在重写脚本时延续手调结果。用「恢复脚本默认值」并保存可清除该对象的调整。
-- 网页中的视频底片和图片分开渲染。直接拷贝 `.review/` 下的 MP4 会缺少叠加层。使用下面的 `cutrepo render` 命令导出成片或抽帧。浏览器缩放与正式导出的抗锯齿可能有细微差异。
+- 网页中的底片和可编辑图层分开渲染。直接拷贝 `.review/` 下的 MP4 会缺少叠加层。使用下面的 `cutrepo render` 命令导出成片或抽帧。浏览器缩放与正式导出的抗锯齿可能有细微差异。
 
 交互参考了 [Kdenlive 的监视器操作](https://docs.kdenlive.org/en/user_interface/monitors.html)、[时间线编辑](https://docs.kdenlive.org/en/cutting_and_assembling/editing.html)和 [OpenShot 的片段变换](https://www.openshot.org/static/files/user-guide/clips.html)。这些文档用于选择常见操作，未引入第三方编辑器代码。
+
+### 把第二条视频叠在主轨上
+
+例如，成片第 5 至 8 秒需要一个闹钟。从一条绿幕视频的第 1 秒开始取 3 秒，在 `main.py` 声明图层后，可以直接在网页上拖动、旋转、缩放、修剪或复制它。
+
+```python
+from cutrepo import ui
+from cutrepo.video import green_screen
+
+ui.video("clock", "闹钟", "assets/clock.mp4",
+         anchor="output", start=5, end=8, in_point=1,
+         position=(240, 220), scale=.6, process=green_screen)
+```
+
+- **选片**　声明时用秒。换成 `anchor="source"` 可让叠加画面跟随原片的台词和跳切。省略 `process` 就是普通画中画。视频图层默认静音，需要的声音在 `build()` 中混合。网页目前只支持直接添加静态 PNG。
+- **处理**　`process(rgb)` 接收原尺寸的 RGB uint8 数组，返回同尺寸的 RGB 或 RGBA 数组或 Pillow 图像。使用确定性的逐帧函数，允许随机跳转。可用 `lambda rgb: green_screen(rgb, threshold=12, softness=138, spill=1)` 调整绿色判定阈值、过渡宽度和去溢色强度。绿色主体也可能被抠除。
+- **微调**　网页与 `Project` 都按工程帧率计帧。拖整条保持素材入帧不变，等价于同时更新 `start` 和 `end`。只移动左边缘时，`timing.in_point` 跟着增减。修短之后还可以单独改「素材入帧」，保持时间条位置和长度。调整范围限于脚本声明的素材区间，想要更多余量可先在脚本里多留几帧。
+- **成本**　浏览器预览把声明范围逐帧处理，按每组最多 16 帧写成无损 WebP，单帧长边最多 512 像素。导出重新读取原视频。省略 `end` 会处理从素材入点到文件末尾的全部内容，长录播请明确指定所需短区间。
 
 ## 脚本与数据
 

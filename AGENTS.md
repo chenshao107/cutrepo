@@ -35,6 +35,7 @@
 - 制作贴图、反应图和装饰时，先结合台词、表情和画面留白决定是否添加。优先使用授权素材或程序绘制，避免遮挡字幕、人物和关键弹幕。希望人能微调时声明 `ui.layer`，避免在 `build()` 里再画一次。
 - 用 `obj = p.objects[id]` 读取图层。可编辑 `obj.transform`、`obj.timing`、`obj.appearance` 和自定义的 `obj.motion`。用 `obj.duplicate()` 创建独立实例。保留图层 ID、导入文件和用户调整。反馈的 object 也可以是图层 ID。位置和旋转保存为增量，缩放保存为倍数，时间区间保存为对应时间轴的帧号。检查 layerRevision 是否变化。首次保存后只使用 scene.json，旧版分散的文件仅作迁移输入。
 - 跟随台词的贴图使用 source，独立于主轨的贴图使用 output。需要每个副本独立调动画时，继承 ui.Motion，用 ui.Slider 声明字段，参考 main.py。motion(t) 以图层局部秒数计算位移、旋转、缩放或透明度。用 cutrepo render 核对入场、关键帧和退场，网页底片本身不包含可编辑图层。
+- 视频叠加用 `ui.video`，在脚本里用秒指定 start、end 和素材入点 in_point，长素材只声明所需片段。绿幕可用 `process=green_screen`（从 cutrepo.video 导入）。图层静音，声音单独混合。用工程帧号同时更新 start 和 end 来移动，单独修改 start 会同步修剪素材。检查切点两侧、透明边缘及字幕遮挡。
 
 ## Git 提交
 

@@ -1,4 +1,5 @@
-"""Editable image layers. Python owns defaults, the editor stores sparse overrides."""
+"""Editable still and video layers. Python owns defaults, the editor stores sparse overrides."""
+from contextlib import ExitStack
 from copy import copy, deepcopy
 import json
 import math
@@ -8,6 +9,7 @@ from io import BytesIO
 from PIL import Image
 
 from . import ui
+from .video import Video, VideoSource
 
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
 FIELDS = {"x", "y", "scale", "rotation", "opacity", "visible", "locked", "z", "start", "end"}
@@ -15,14 +17,14 @@ OFFSETS = {"x", "y", "rotation"}
 
 
 def validate(values):
-    if not isinstance(values, dict) or values.keys() - {"params"} != FIELDS:
+    if not isinstance(values, dict) or values.keys() - {"params", "in_point"} != FIELDS:
         raise ValueError("图层属性不完整")
     for key, value in values.items():
         if key == "params":
             ok = isinstance(value, dict)
         elif key in ("visible", "locked"):
             ok = type(value) is bool
-        elif key in ("start", "end", "z"):
+        elif key in ("start", "end", "z", "in_point"):
             ok = type(value) is int and abs(value) < 2**40
         else:
             ok = type(value) in (int, float) and abs(value) <= 1e8
@@ -102,16 +104,28 @@ class Layer:
                           visible=visible, locked=locked)
 
     def prepare(self, edit, size, index, root):
-        if isinstance(self.source, Image.Image):
-            self.image = self.source.convert("RGBA")
-        else:
-            with Image.open(root / self.source) as image:
-                self.image = image.convert("RGBA")
         x, y = self.position if self.position is not None else (size[0]/2, size[1]/2)
         limit = edit.frames if self.anchor == "source" else edit.length
         start = round(self.start * edit.fps)
-        end = round(self.end * edit.fps) if self.end is not None else max(start+1, limit)
-        defaults = validate(dict(self.style, x=x, y=y, start=start, end=end))
+        end = round(self.end * edit.fps) if self.end is not None else None
+        defaults = dict(self.style, x=x, y=y, start=start)
+        self.video = None
+        if isinstance(self.source, Video):
+            duration = end-start if end is not None else None
+            self.video = VideoSource(self.source, root, edit.fps, duration)
+            media = self.video.meta
+            defaults["in_point"] = media["first"]
+            end = start + media["stop"] - media["first"]
+            width, height = self.video.size
+        else:
+            if isinstance(self.source, Image.Image):
+                self.image = self.source.convert("RGBA")
+            else:
+                with Image.open(root / self.source) as image:
+                    self.image = image.convert("RGBA")
+            width, height = self.image.size
+        defaults["end"] = end if end is not None else max(start+1, limit)
+        validate(defaults)
         component = None
         if isinstance(self.motion, ui.Motion):
             fields = self.motion.fields()
@@ -119,7 +133,8 @@ class Layer:
             defaults["params"] = {s["id"]: s["default"] for s in fields}
         return dict(id=self.id, name=self.name, anchor=self.anchor, defaults=defaults,
                     animated=self.motion is not None, component=component,
-                    index=index, width=self.image.width, height=self.image.height)
+                    index=index, width=width, height=height,
+                    media=self.video.meta if self.video else None)
 
 
 def sample(motion, params, count, fps):
@@ -158,14 +173,21 @@ def import_png(raw, name, anchor, start, meta, directory):
 
 class Stack:
     def __init__(self, layers, edit, size, root):
+        self.readers = ExitStack()
         self.edit = edit
         self.items = list(layers)
         self.meta = [layer.prepare(edit, size, i, root) for i, layer in enumerate(layers)]
 
+    def close(self):
+        self.readers.close()
+
     def assets(self, dest):
         samples = {}
         for i, (layer, info) in enumerate(zip(self.items, self.meta)):
-            layer.image.save(dest.with_suffix(f".{i}.png"))
+            if layer.video:
+                layer.video.assets(dest, i)
+            else:
+                layer.image.save(dest.with_suffix(f".{i}.png"))
             if layer.motion is not None:
                 v = info["defaults"]
                 samples[layer.id] = sample(layer.motion, v.get("params"), v["end"]-v["start"], self.edit.fps)
@@ -182,6 +204,8 @@ class Stack:
                     layer.image = image.convert("RGBA")
             else:
                 layer = copy(self.items[info["index"]])
+                if layer.video and v["visible"]:
+                    layer.reader = self.readers.enter_context(layer.video.open())
             if layer.motion is not None:
                 d = info["defaults"]
                 layer.samples = sample(layer.motion, v.get("params"), d["end"]-d["start"], self.edit.fps)
@@ -205,7 +229,12 @@ class Stack:
                     if layer.motion is not None:
                         idx = min(pos-values["start"], len(layer.samples)-1)
                         style = pose(values, layer.samples[idx])
-                    composite(result, layer.image, style)
+                    if "in_point" in values:
+                        index = values["in_point"] + pos - values["start"]
+                        image = layer.video.frame(layer.reader, index)
+                    else:
+                        image = layer.image
+                    composite(result, image, style)
             return frame if result is None else np.asarray(result.convert("RGB"))
         return clip.transform(compose)
 

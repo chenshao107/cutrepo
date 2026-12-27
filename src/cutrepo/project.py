@@ -156,7 +156,7 @@ class Project:
         self._check(item, style)
         self.values[key] = style
         for group, fields in dict(transform=('x', 'y', 'rotation', 'scale'),
-                                  timing=('start', 'end'),
+                                  timing=('start', 'end', 'in_point') if item.get('media') else ('start', 'end'),
                                   appearance=('opacity', 'visible', 'locked', 'z')).items():
             obj.components[group] = Component(
                 lambda fields=fields: {k: self.values[key][k] for k in fields},
@@ -169,6 +169,12 @@ class Project:
     @staticmethod
     def _check(item, style):
         layers.validate(style)
+        media = item.get('media')
+        if media:
+            if not media['first'] <= style['in_point'] <= media['stop'] - (style['end']-style['start']):
+                raise ValueError('视频图层超出素材片段')
+        elif 'in_point' in style:
+            raise ValueError('静态图层没有素材入帧')
         if item.get('component'):
             ui.validate_all(item['component']['fields'], style.get('params'))
         elif 'params' in style:
@@ -178,7 +184,14 @@ class Project:
         if key not in self.values:
             raise KeyError(key)
         item = next(i for i in self.layers if i['id'] == key)
-        style = dict(self.values[key], **changes)
+        old = self.values[key]
+        # Trim the head without changing the displayed source frame at the playhead.
+        # Moving both endpoints translates the clip and leaves the media offset intact.
+        if item.get('media') and 'start' in changes and 'end' not in changes and 'in_point' not in changes:
+            if type(changes['start']) is not int:
+                raise ValueError('入帧须为整数')
+            changes['in_point'] = old['in_point'] + changes['start'] - old['start']
+        style = dict(old, **changes)
         self._check(item, style)
         self.values[key] = style
         patch = layers.overrides(item['defaults'], style)

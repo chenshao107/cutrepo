@@ -101,6 +101,8 @@ class Session:
                     for image in self.store.cache.glob(old.stem + '.*.png'):
                         image.unlink(missing_ok=True)
                     old.with_suffix('.jpg').unlink(missing_ok=True)
+                    for sheet in self.store.cache.glob(old.stem + '.*.webp'):
+                        sheet.unlink(missing_ok=True)
                     old.with_suffix('.motion.json').unlink(missing_ok=True)
                     old.unlink(missing_ok=True)
                     old.with_suffix('.json').unlink(missing_ok=True)

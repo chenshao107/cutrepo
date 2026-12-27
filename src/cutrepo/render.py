@@ -49,8 +49,10 @@ def export(args, parser, project, source, stack):
         clip = clip.subclipped(args.start, end)
     if args.preview and clip.h > 540:
         clip = clip.resized(height=540)
-    clip.write_videofile(str(dest), codec='libx264', audio_codec='aac',
-                         temp_audiofile=str(dest.with_suffix('.tmp.m4a')),
+    # VS Code's integrated browser decodes H.264 but can silently drop AAC.
+    audio, suffix = ('libmp3lame', '.tmp.mp3') if args.preview else ('aac', '.tmp.m4a')
+    clip.write_videofile(str(dest), codec='libx264', audio_codec=audio,
+                         temp_audiofile=str(dest.with_suffix(suffix)),
                          preset='ultrafast' if args.preview else 'medium',
                          ffmpeg_params=['-pix_fmt','yuv420p','-movflags','+faststart',
                                         '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],

@@ -45,10 +45,13 @@ class RenderTest(unittest.TestCase):
             shutil.copy(demo/'main.py', root)
             shutil.copytree(demo/'assets', root/'assets')
 
-            def render(power):
+            def render(power, preview=False):
                 (root/'parameters.json').write_text(json.dumps({'hit.power':power}))
                 subprocess.run([sys.executable, '-m', 'cutrepo.render', 'sample.mp4',
-                                '--start', '4', '--end', '4.5'], cwd=root, check=True)
+                                '--start', '4', '--end', '4.5', *(['--preview'] if preview else [])], cwd=root, check=True)
+                info = subprocess.run([get_ffmpeg_exe(), '-i', str(root/'sample.mp4')],
+                                      capture_output=True, text=True)
+                self.assertIn('Audio: mp3' if preview else 'Audio: aac', info.stderr)
                 with VideoFileClip(str(root/'sample.mp4'), audio=False) as clip:
                     pcm = subprocess.check_output([get_ffmpeg_exe(), "-v", "error", "-i",
                                                    str(root/"sample.mp4"), "-f", "f32le", "-vn", "-"])
@@ -57,6 +60,8 @@ class RenderTest(unittest.TestCase):
 
             dark, quiet = render(20)
             bright, loud = render(90)
+            _, proxy = render(90, preview=True)
+            self.assertGreater(proxy, quiet*3)
             self.assertGreater(bright, dark+15)
             self.assertGreater(quiet, 0)
             self.assertGreater(loud, quiet*3)

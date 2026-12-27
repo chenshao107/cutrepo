@@ -494,6 +494,8 @@ cutrepo render output/cut.mp4 --start 3.5 --end 5
 cutrepo render output/frame.png --frame 4.1
 ```
 
+`cutrepo render` 在输出目录内隔离临时文件，成功后发布完整成片并打印实际路径。已有 `final.mp4` 时会自动保存为 `final (2).mp4`，后续依次递增。单帧和预览也遵守此规则。预览的同名 JSON 已存在时两者一起改名。脚本需要使用命令输出的路径。输出文件系统需支持硬链接。
+
 当前选区写入 `.review/state.json`，待办写入 `.review/notes.json`，已处理的意见保存在 `.review/notes-archive.json`。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
 服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。长回放用原片时间区间定位，按需解码。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。

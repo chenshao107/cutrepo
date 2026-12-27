@@ -1,11 +1,13 @@
 """CutRepo commands. A single local service is shared by all open calls."""
 import argparse
 from http.client import HTTPConnection
+from itertools import count
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 import webbrowser
 
@@ -57,6 +59,47 @@ def connect(port, start=False):
     return info['projects']
 
 
+def publish(staged, dest):
+    """Publish completed renders without following or replacing existing targets."""
+    metadata = staged.with_suffix('.json')
+    for number in count(1):
+        path = dest if number == 1 else dest.with_stem(f'{dest.stem} ({number})')
+        sidecar = path.with_suffix('.json')
+        if metadata.is_file():
+            try:
+                os.link(metadata, sidecar)
+            except FileExistsError:
+                continue
+        try:
+            # Same filesystem, exclusive even when another export finishes first.
+            os.link(staged, path)
+            return path
+        except OSError as error:
+            if metadata.is_file() and sidecar.samefile(metadata):
+                sidecar.unlink()
+            if not isinstance(error, FileExistsError):
+                raise
+
+
+def render(args):
+    dest = args.output.expanduser().absolute()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.suffix.lower() == '.json':
+        raise ValueError('导出文件需要使用视频或图片扩展名')
+    with TemporaryDirectory(dir=dest.parent, prefix='.cutrepo-') as folder:
+        staged = Path(folder) / ('render' + dest.suffix)
+        command = [sys.executable, '-B', '-m', 'cutrepo.render', str(staged)]
+        for option in ('frame', 'start', 'end'):
+            if getattr(args, option) is not None:
+                command.extend(['--'+option, str(getattr(args, option))])
+        if args.preview:
+            command.append('--preview')
+        status = subprocess.call(command, cwd=args.project.expanduser())
+        if not status:
+            print(publish(staged, dest))
+        return status
+
+
 def main():
     parser = argparse.ArgumentParser(prog='cutrepo')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -100,13 +143,7 @@ def main():
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return
         if args.command == 'render':
-            command = [sys.executable, '-B', '-m', 'cutrepo.render', str(args.output.expanduser().resolve())]
-            for option in ('frame', 'start', 'end'):
-                if getattr(args, option) is not None:
-                    command.extend(['--'+option, str(getattr(args, option))])
-            if args.preview:
-                command.append('--preview')
-            return subprocess.call(command, cwd=args.project.expanduser())
+            return render(args)
         if args.command == 'init':
             root = args.path.expanduser().resolve()
             create(root)

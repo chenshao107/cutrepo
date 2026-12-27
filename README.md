@@ -196,6 +196,25 @@ ui.layer("bonus", "额外奖励", "assets/score.png",
 
 交互参考了 [Kdenlive 的监视器操作](https://docs.kdenlive.org/en/user_interface/monitors.html)、[时间线编辑](https://docs.kdenlive.org/en/cutting_and_assembling/editing.html)和 [OpenShot 的片段变换](https://www.openshot.org/static/files/user-guide/clips.html)。这些文档用于选择常见操作，未引入第三方编辑器代码。
 
+### 让动态面板可以单独选中
+
+例如左侧有一张遮住弹幕的计分牌。让 `build()` 保留下方的录播画面，用 `ui.layer` 声明计分牌，在图层内部按时间换图。暂停后点选画面或图层列表即可调整整块面板。关掉眼睛可以看到原画。从播放器下方的时间条看，同一图层可能跨越多个剪辑点。
+
+```python
+from PIL import Image, ImageDraw
+from cutrepo import ui
+
+def card(score):
+    image = Image.new("RGB", (240, 200), "#1b1d3a")
+    ImageDraw.Draw(image).text((120, 100), score, fill="white", anchor="mm", font_size=42)
+    return image
+
+ui.layer("scoreboard", "计分牌", {0: card("0 : 0"), 1.5: card("0 : 1")},
+         start=0, end=3, position=(120, 100))
+```
+
+换图时间从图层起点算起，单位为秒，从第 0 帧开始。每幅图保持到下一次切换或图层结束。各图尺寸要一致，换算到工程帧后不能重叠。预览只为每次换图生成一张图。画面需要跟随控件实时变化时，可以传入无参函数，例如 `{0: lambda: card(str(points.value))}`。让跨越面板的字幕使用更高的 `z`，这样挪动或隐藏面板时字幕会留在原位。
+
 ### 把第二条视频叠在主轨上
 
 例如，成片第 5 至 8 秒需要一个闹钟。从一条绿幕视频的第 1 秒开始取 3 秒，在 `main.py` 声明图层后，可以直接在网页上拖动、旋转、缩放、修剪或复制它。

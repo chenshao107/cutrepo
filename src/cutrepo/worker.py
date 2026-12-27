@@ -12,6 +12,7 @@ import traceback
 
 
 def serve(pipe):
+    stack = None
     try:
         from PIL import Image
         from . import layers
@@ -23,6 +24,10 @@ def serve(pipe):
         clip = edit.apply(source)
         templates = {item.id: (item.motion, info['defaults'])
                      for item, info in zip(stack.items, stack.meta)}
+        # A graphic may read script controls while drawing. In that case a
+        # trial still must include it in z order, not the cached browser tiles.
+        live = any((info.get("media") or {}).get("live") for info in stack.meta)
+        composed = revision = None
         saved = {spec['id']: spec['value'] for spec in ui.describe()}
         while True:
             command, target, values = json.loads(pipe.recv_bytes())
@@ -35,7 +40,19 @@ def serve(pipe):
                     continue
                 ui.update(values)
                 t = target
-                image = Image.fromarray(clip.get_frame(t))
+                if live:
+                    state = project.store.read()
+                    if revision != state[1]:
+                        from .project import Project
+                        current = Project(project._meta, state, store=project.store)
+                        stack.close()
+                        revision = None
+                        if any((i.get("media") or {}).get("live") for i in current.layers):
+                            composed = stack.apply(clip, project=current)
+                        else:
+                            composed = clip
+                        revision = state[1]
+                image = Image.fromarray((composed if live else clip).get_frame(t))
                 if image.height > 540:
                     image.thumbnail((image.width, 540))
                 buf = BytesIO()
@@ -48,6 +65,8 @@ def serve(pipe):
     except Exception:
         pipe.send_bytes(b'E' + traceback.format_exc()[-1400:].encode())
     finally:
+        if stack is not None:
+            stack.close()
         pipe.close()
 
 

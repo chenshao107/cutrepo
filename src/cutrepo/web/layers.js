@@ -117,16 +117,19 @@ function setupLayers({ video, seek, current, controls, changed }) {
       sheets.delete(sheets.keys().next().value);
     return image;
   }
-  function paintVideo(item, f, v) {
-    const { first, stop, width, height, grid } = item.media;
+  function paintMedia(item, f, v) {
+    const { first, stop, width, height, grid, cues } = item.media;
     const index = v.in_point + nativeFrame(item, f) - v.start;
-    if (item.drawn === index) return;
-    const n = index - first,
-      count = grid * grid;
+    const n = cues
+      ? cues.findLastIndex((start) => start <= index)
+      : index - first;
+    if (item.drawn === n) return;
+    const count = grid * grid;
     const chunk = Math.floor(n / count);
     const url = (part) => item.prefix + "." + part + ".webp";
     const image = sheet(url(chunk));
-    if ((chunk + 1) * count < stop - first) sheet(url(chunk + 1));
+    if ((chunk + 1) * count < (cues?.length ?? stop - first))
+      sheet(url(chunk + 1));
     const ctx = item.img.getContext("2d");
     ctx.clearRect(0, 0, width, height);
     item.drawn = null;
@@ -144,8 +147,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
       width,
       height,
     );
-    item.drawn = index;
-    item.img.dataset.frame = index;
+    item.drawn = n;
+    item.img.dataset.frame = cues ? cues[n] : index;
   }
   function trim(item, v, edge, target) {
     if (edge === "start") {
@@ -186,7 +189,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const v = values[item.id],
         active = item.spans.some(([a, b]) => a <= f && f < b);
       item.box.hidden = !active || !v.visible;
-      if (active && v.visible && item.media) paintVideo(item, f, v);
+      if (active && v.visible && item.media) paintMedia(item, f, v);
       if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
         "chosen",
@@ -240,7 +243,11 @@ function setupLayers({ video, seek, current, controls, changed }) {
         : "不在成片中";
       item.row.title =
         item.name +
-        (item.media ? " · 视频" : " · 图片") +
+        (item.media?.cues
+          ? " · 图像序列"
+          : item.media
+            ? " · 视频"
+            : " · 图片") +
         " · " +
         item.label.textContent;
       const key = JSON.stringify(item.spans);
@@ -376,6 +383,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
       dirty() || blocked;
     $("media-panel").hidden = !item.media;
     if (item.media) {
+      $("media-panel").querySelector("h3").textContent = item.media.cues
+        ? "图像序列 · " + item.media.cues.length + " 张"
+        : "视频素材 · 静音";
       const input = $("media-in");
       input.min = item.media.first;
       input.max = item.media.stop - (v.end - v.start);
@@ -761,6 +771,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
     });
     $("tools").hidden = $("hierarchy").hidden =
       !m.controls.length && !items.length;
+    overlay.classList.toggle(
+      "live-composite",
+      items.some((item) => item.media?.live),
+    );
     if (!selected()) selection = null;
     $("layer-tools").hidden =
       $("layer-library").hidden =

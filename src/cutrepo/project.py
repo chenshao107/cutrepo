@@ -172,7 +172,7 @@ class Project:
         media = item.get('media')
         if media:
             if not media['first'] <= style['in_point'] <= media['stop'] - (style['end']-style['start']):
-                raise ValueError('视频图层超出素材片段')
+                raise ValueError('图层超出素材片段')
         elif 'in_point' in style:
             raise ValueError('静态图层没有素材入帧')
         if item.get('component'):

@@ -138,7 +138,7 @@ layers = []
 
 
 def layer(id, name, source, **properties):
-    """Declare one editable still image or a Python-generated PIL image."""
+    """Declare a still or a mapping of local seconds to same-size PIL images or factories."""
     from .layers import Layer
     if not isinstance(id, str) or not id.strip() or id in _object_ids:
         raise ValueError(f"图层 ID 为空或重复: {id}")

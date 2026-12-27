@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from PIL import Image
 import numpy as np
 from moviepy import ColorClip
@@ -59,6 +60,39 @@ class LayerTest(unittest.TestCase):
                       dict(visible=1),dict(x=float('nan')),dict(z=1.2),dict(source='foo')]:
             with self.assertRaises(ValueError):
                 resolve(values,patch)
+
+    def test_panel_cues_follow_cuts_without_baking_into_plate(self):
+        red = Image.new('RGBA', (8, 6), 'red')
+        blue = Image.new('RGBA', (8, 6), 'blue')
+        panel = Layer('panel', 'Panel', {0: red, 1: blue}, position=(4, 3))
+        self.stack = Stack([panel], self.edit, self.source.size, Path.cwd())
+        self.assertEqual(self.stack.meta[0]['media']['cues'], [0, 10])
+        with TemporaryDirectory() as directory:
+            self.stack.assets(Path(directory)/'42.mp4')
+            self.assertEqual(len(list(Path(directory).glob('*.webp'))), 2)
+            with Image.open(Path(directory)/'42.0.1.webp') as frame:
+                self.assertEqual(frame.getpixel((2, 2))[:3], (0, 0, 255))
+        get = self.frame()
+        for t, color in [(0, 'blue'), (1, 'red'), (1.9, 'red'), (2, 'blue')]:
+            np.testing.assert_array_equal(get(t)[2, 2], Image.new('RGB',(1,1),color).getpixel((0,0)))
+        np.testing.assert_array_equal(self.frame({'panel': dict(visible=False)})(0),
+                                      self.source.get_frame(1))
+        moved = self.frame({'panel': dict(x=10)})(0)
+        np.testing.assert_array_equal(moved[2, 2], [0,0,0])
+        np.testing.assert_array_equal(moved[2, 12], [0,0,255])
+
+    def test_live_cue_and_invalid_sequences(self):
+        image = Image.new('RGBA', (10, 6), 'red')
+        layer = Layer('card', 'Card', {0: lambda: image})
+        self.stack = Stack([layer], self.edit, self.source.size, Path.cwd())
+        get = self.frame()
+        np.testing.assert_array_equal(get(0)[10,16], [255,0,0])
+        image = Image.new('RGBA', (10, 6), 'blue')
+        np.testing.assert_array_equal(get(0)[10,16], [0,0,255])
+        for source in ({}, {.1:image}, {0:image, .01:image}, {0:image, 2:image},
+                       {0:image, 1:image.resize((5, 3))}):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                Layer('card','Card',source).prepare(self.edit,self.source.size,0,Path.cwd())
 
 
 if __name__ == '__main__':

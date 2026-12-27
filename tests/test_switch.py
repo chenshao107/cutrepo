@@ -50,7 +50,12 @@ def check(browser, root):
         (b/'overlay.mp4').write_bytes(video.read())
     (b/'main.py').write_text((b/'main.py').read_text().replace('duration=3','duration=2') +
         "\nfrom cutrepo import ui\n"
-        "ui.video('take', 'Take', 'overlay.mp4', start=0, end=1.5, in_point=.25)\n")
+        "ui.video('take', 'Take', 'overlay.mp4', start=0, end=1.5, in_point=.25)\n"
+        "from PIL import Image\n"
+        "with ui.object('theme', 'Theme'):\n"
+        "    level = ui.slider('level', 'Red', default=70, min=0, max=255)\n"
+        "def tile(): return Image.new('RGB', (200, 200), (round(level.value), 0, 0))\n"
+        "ui.layer('card', 'Card', {0: Image.new('RGB',(200,200),'blue'), 1: tile}, z=4)\n")
     other = browser.new_page()
     other.goto(BASE)
     other.click('#open')
@@ -77,6 +82,26 @@ def check(browser, root):
     other.wait_for_selector('#layer-commit', state='hidden')
     assert fetch(second+'status')['layerValues']['take']['in_point'] == 11
     print('PASS second video seek, head trim and persisted source offset')
+    card = '.sticker[data-layer="card"]'
+    other.evaluate('video.currentTime = 1.1')
+    other.wait_for_selector(card+' canvas[data-frame="24"]')
+    other.click(card)
+    assert other.inner_text('#layer-title') == 'Card'
+    other.click('#layer-visible')
+    assert not other.is_visible(card) and other.is_visible('.sticker[data-layer="take"]')
+    other.click('#layer-discard')
+    other.click('[data-object="theme"]')
+    other.fill('[data-key="level"]','220')
+    other.wait_for_function('!still.hidden && still.naturalWidth > 0')
+    assert not other.is_visible(card)
+    assert other.evaluate("""() => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(still,0,0,100,100);
+        return ctx.getImageData(50,50,1,1).data[0] > 195
+    }""")
+    other.click('#discard')
+    other.wait_for_selector(card)
+    print('PASS separate composited cue, visibility and live redraw')
     (b/'main.py').write_text('raise ValueError("intentional")')
     other.wait_for_selector('#error:visible')
     assert fetch(first+'status')['version']==one['version']

@@ -16,6 +16,10 @@
   touch-action: none;
   user-select: none;
 }
+/* The Python still already includes the current layer stack for live image cues. */
+#still:not([hidden]) ~ #overlay.live-composite {
+  visibility: hidden;
+}
 .sticker {
   position: absolute;
   cursor: move;

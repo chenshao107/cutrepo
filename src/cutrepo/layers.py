@@ -1,5 +1,6 @@
 """Editable still and video layers. Python owns defaults, the editor stores sparse overrides."""
-from contextlib import ExitStack
+from bisect import bisect_right
+from contextlib import ExitStack, nullcontext
 from copy import copy, deepcopy
 import json
 import math
@@ -89,6 +90,51 @@ def pose(values, sample):
                 opacity=values["opacity"]*opacity)
 
 
+class ImageSequence:
+    """Hold each still until the next cue. Preview cost depends on cues, not fps."""
+    def __init__(self, source, fps, duration):
+        if not source or any(type(t) not in (float, int) or not math.isfinite(t) or t < 0
+                             for t in source):
+            raise ValueError("图像序列的时间须为非负秒数")
+        times = sorted(source)
+        self.images = [source[t] for t in times]
+        cues = [round(t * fps) for t in times]
+        if cues[0] != 0 or cues[-1] >= duration or len(set(cues)) != len(cues):
+            raise ValueError("图像序列须从第 0 帧开始，换图帧不能重复或超出图层")
+        self.size = None
+        self.size = self.image(0).size
+        for i, image in enumerate(self.images[1:], 1):
+            if not callable(image):
+                self.image(i)
+        self.meta = dict(first=0, stop=duration, cues=cues, grid=1,
+                         width=self.size[0], height=self.size[1],
+                         live=any(callable(im) for im in self.images))
+
+    def image(self, i):
+        image = self.images[i]
+        if callable(image):
+            image = image()
+        if not isinstance(image, Image.Image) or (self.size and image.size != self.size):
+            raise ValueError("图像序列的每一项须提供相同尺寸的 Pillow 图像")
+        return image
+
+    def open(self):
+        return nullcontext()
+
+    def frame(self, reader, index):
+        return self.image(bisect_right(self.meta["cues"], index) - 1).convert("RGBA")
+
+    def assets(self, dest, index):
+        thumb = None
+        for i in range(len(self.images)):
+            im = self.image(i).convert("RGBA")
+            if thumb is None or (not thumb.getbbox() and im.getbbox()):
+                thumb = im
+            im.save(dest.with_suffix(f".{index}.{i}.webp"), lossless=True, method=1)
+        thumb.thumbnail((160, 160))
+        thumb.save(dest.with_suffix(f".{index}.png"))
+
+
 class Layer:
     def __init__(self, id, name, source, *, start=0, end=None, anchor="source",
                  position=None, scale=1, rotation=0, opacity=1, z=0, visible=True, locked=False,
@@ -109,14 +155,18 @@ class Layer:
         start = round(self.start * edit.fps)
         end = round(self.end * edit.fps) if self.end is not None else None
         defaults = dict(self.style, x=x, y=y, start=start)
-        self.video = None
+        self.media = None
         if isinstance(self.source, Video):
             duration = end-start if end is not None else None
-            self.video = VideoSource(self.source, root, edit.fps, duration)
-            media = self.video.meta
+            self.media = VideoSource(self.source, root, edit.fps, duration)
+        elif isinstance(self.source, dict):
+            stop = limit if end is None else end
+            self.media = ImageSequence(self.source, edit.fps, stop - start)
+        if self.media:
+            media = self.media.meta
             defaults["in_point"] = media["first"]
             end = start + media["stop"] - media["first"]
-            width, height = self.video.size
+            width, height = self.media.size
         else:
             if isinstance(self.source, Image.Image):
                 self.image = self.source.convert("RGBA")
@@ -134,7 +184,7 @@ class Layer:
         return dict(id=self.id, name=self.name, anchor=self.anchor, defaults=defaults,
                     animated=self.motion is not None, component=component,
                     index=index, width=width, height=height,
-                    media=self.video.meta if self.video else None)
+                    media=self.media.meta if self.media else None)
 
 
 def sample(motion, params, count, fps):
@@ -184,8 +234,8 @@ class Stack:
     def assets(self, dest):
         samples = {}
         for i, (layer, info) in enumerate(zip(self.items, self.meta)):
-            if layer.video:
-                layer.video.assets(dest, i)
+            if layer.media:
+                layer.media.assets(dest, i)
             else:
                 layer.image.save(dest.with_suffix(f".{i}.png"))
             if layer.motion is not None:
@@ -204,8 +254,8 @@ class Stack:
                     layer.image = image.convert("RGBA")
             else:
                 layer = copy(self.items[info["index"]])
-                if layer.video and v["visible"]:
-                    layer.reader = self.readers.enter_context(layer.video.open())
+                if layer.media and v["visible"]:
+                    layer.reader = self.readers.enter_context(layer.media.open())
             if layer.motion is not None:
                 d = info["defaults"]
                 layer.samples = sample(layer.motion, v.get("params"), d["end"]-d["start"], self.edit.fps)
@@ -231,7 +281,7 @@ class Stack:
                         style = pose(values, layer.samples[idx])
                     if "in_point" in values:
                         index = values["in_point"] + pos - values["start"]
-                        image = layer.video.frame(layer.reader, index)
+                        image = layer.media.frame(layer.reader, index)
                     else:
                         image = layer.image
                     composite(result, image, style)

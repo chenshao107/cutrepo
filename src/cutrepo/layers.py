@@ -9,7 +9,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from . import ui
+from . import locations, ui
 from .video import Video, VideoSource
 
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
@@ -107,7 +107,8 @@ class ImageSequence:
                 if line.key in self.texts:
                     raise ValueError(f"重复文字 ID {line.key}")
                 self.texts[line.key] = line.default
-                fields[str(i)] = dict(key=line.key, hint=line.hint, language=line.language)
+                fields[str(i)] = dict(key=line.key, hint=line.hint, language=line.language,
+                                      content=locations.literal(line.default))
         cues = [round(t * fps) for t in times]
         if cues[0] != 0 or cues[-1] >= duration or len(set(cues)) != len(cues):
             raise ValueError("图像序列须从第 0 帧开始，换图帧不能重复或超出图层")
@@ -157,6 +158,7 @@ class Layer:
             raise ValueError("anchor 必须为 source 或 output")
         self.id, self.name, self.anchor = id, name, anchor
         self.source = source
+        self.definition = locations.caller()
         self.html = False
         self.position = position
         self.motion = motion
@@ -205,6 +207,7 @@ class Layer:
             component = dict(name=type(self.motion).__name__, fields=fields)
             defaults["params"] = {s["id"]: s["default"] for s in fields}
         return dict(id=self.id, name=self.name, anchor=self.anchor, defaults=defaults,
+                    definition=self.definition, motionSource=locations.function(self.motion),
                     animated=self.motion is not None, component=component,
                     index=index, width=width, height=height,
                     media=self.media.meta if self.media else None)

@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 import uuid
 
-from . import layers
+from . import layers, locations
 from . import scene
 from .timeline import Timeline
 from . import ui
@@ -146,6 +146,49 @@ class Project:
             if ref['prototype'] not in prototypes:
                 raise ValueError(f'{key} 缺少原型 {ref["prototype"]}，请恢复脚本定义')
             self._layer(prototypes[ref['prototype']], key, ref['name'])
+
+    def sources(self, key, *, text=None):
+        """Resolve a saved instance, not the browser's path or an unsaved draft."""
+        obj = self.objects[key]
+        refs = {}
+
+        def add(role, ref):
+            if ref and ref not in refs.values():
+                refs[role] = ref
+
+        def stored(role, section, *keys):
+            path = self.store.file
+            if path.exists():
+                ref = locations.json_field(path, (section, *keys))
+            else:
+                name = 'layers.json' if section == 'overrides' else 'parameters.json'
+                ref = locations.json_field(self.store.root / name, keys)
+            add(role, ref)
+
+        if obj.kind == 'layer':
+            item = next(i for i in self.layers if i['id'] == key)
+            patch = self._data['overrides'].get(key, {})
+            if text is not None:
+                fields = item['media']['fields']
+                field = next(f for f in fields.values() if f['key'] == text)
+                if text in patch.get('texts', {}):
+                    stored('覆盖', 'overrides', key, 'texts', text)
+                add('原文' if refs else '内容', field.get('content'))
+            add('定义', item.get('definition'))
+            add('动画', item.get('motionSource'))
+            if patch and '覆盖' not in refs:
+                stored('属性', 'overrides', key)
+        if obj.kind == 'effect':
+            for spec in self._specs.values():
+                if spec['object']['id'] != key:
+                    continue
+                name = spec['id']
+                if name in self._data['parameters']:
+                    stored(f'覆盖 · {name}', 'parameters', name)
+                if spec['kind'] == 'source':
+                    add(f'源码 · {name}', spec.get('definition'))
+                add('定义', spec['object'].get('definition') or spec.get('definition'))
+        return refs
 
     def _layer(self, info, key, name):
         item = dict(info, prototype=info['id'], id=key, name=name)

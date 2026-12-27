@@ -6,7 +6,7 @@ import math
 import re
 from typing import Callable
 
-from . import scene
+from . import locations, scene
 
 
 _controls = {}
@@ -65,7 +65,7 @@ class Control:
         if _values is None:
             _values = read()
         self.spec = dict(kind=kind, id=key, label=label, default=default,
-                         group=_group[0], at=_group[1], object=_current_object, **kwargs)
+                         definition=locations.caller(), group=_group[0], at=_group[1], object=_current_object, **kwargs)
         validate(self.spec, default)
         self.value = validate(self.spec, _values.get(key, default))
         _controls[key] = self
@@ -98,7 +98,7 @@ def object(id, name, *, start=0, end=None, at=None):
     if at is not None and (at < start or (end is not None and at >= end)):
         raise ValueError(f'{id} 定位点必须位于对象范围内')
     _object_ids.add(id)
-    _current_object = dict(id=id, name=name, start=start, end=end, at=at)
+    _current_object = dict(id=id, name=name, start=start, end=end, at=at, definition=locations.caller())
     try:
         yield
     finally:

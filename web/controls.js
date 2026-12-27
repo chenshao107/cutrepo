@@ -1,5 +1,5 @@
 // The browser only knows the control descriptions and opaque project IDs.
-function setupControls({ video, seek, current, fps, changed }) {
+function setupControls({ video, seek, current, fps, changed, onPick }) {
   const el = (id) => document.getElementById(id);
   const still = el("still"),
     badge = el("badge"),
@@ -231,6 +231,7 @@ function setupControls({ video, seek, current, fps, changed }) {
     row.onclick = () => {
       video.pause();
       pinned = false;
+      onPick();
       show(info.id);
       if (!active(obj, current().time)) jump(obj);
       changed();
@@ -286,13 +287,13 @@ function setupControls({ video, seek, current, fps, changed }) {
     return group;
   }
 
-  function load(list, length) {
+  function load(list, length, hasLayers) {
     const stale = dirty && !saving;
     clearFrame();
     duration = length;
     specs = list;
     saving = dirty = false;
-    el("tools").hidden = el("hierarchy").hidden = !list.length;
+    el("tools").hidden = el("hierarchy").hidden = !list.length && !hasLayers;
     values = Object.fromEntries(list.map((s) => [s.id, s.value]));
     panel.replaceChildren();
     el("objects").replaceChildren();
@@ -349,6 +350,8 @@ function setupControls({ video, seek, current, fps, changed }) {
     load,
     filter,
     selected: () => selected,
+    mode: () => mode,
+    clear: () => show(null),
     dirty: () => dirty,
     seek: paint,
     canPlay() {

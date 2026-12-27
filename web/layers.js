@@ -1,0 +1,599 @@
+// Still images are rendered over the clean video. No frame request on pointer move.
+function setupLayers({ video, seek, current, controls, changed }) {
+  const $ = (id) => document.getElementById(id);
+  const overlay = $("overlay"),
+    lanes = $("lanes");
+  const inputs = [...document.querySelectorAll("[data-prop]")];
+  const undo = [],
+    redo = [];
+  let items = [],
+    values = {},
+    saved = {},
+    revision,
+    version,
+    selection,
+    geometry;
+  let W,
+    H,
+    fps,
+    total,
+    parts,
+    blocked = false,
+    saving = false,
+    drag = null,
+    snap = true,
+    conflict = false;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const dirty = () => saving || !same(values, saved);
+  const selected = () => items.find((x) => x.id === selection);
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const round = (x) => Math.round(x * 1000) / 1000;
+  const pct = (f) => (100 * f) / total + "%";
+  const now = () =>
+    clamp(Math.floor(video.currentTime * fps + 1e-3), 0, total - 1);
+  const order = () =>
+    [...items].sort(
+      (a, b) => values[a.id].z - values[b.id].z || a.index - b.index,
+    );
+  const limit = (item) => (item.anchor === "source" ? geometry.frames : total);
+  const el = (tag, cls, parent) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    parent.append(node);
+    return node;
+  };
+
+  // Source spans may appear several times, or disappear after trimming.
+  function spans(item) {
+    const { start, end } = values[item.id];
+    if (item.anchor === "output")
+      return start < total ? [[start, Math.min(end, total)]] : [];
+    return parts.flatMap(({ a, b, offset }) => {
+      const l = Math.max(a, start),
+        r = Math.min(b, end);
+      return l < r ? [[offset + l - a, offset + r - a]] : [];
+    });
+  }
+  function nativeFrame(item, f) {
+    if (item.anchor === "output") return f;
+    if (f >= total) return parts.at(-1).b;
+    const part = parts.find((p) => p.offset <= f && f < p.offset + p.b - p.a);
+    return part.a + f - part.offset;
+  }
+  function fit() {
+    if (!W || !video.clientWidth) return;
+    const k = Math.min(video.clientWidth / W, video.clientHeight / H);
+    overlay.style.width = W * k + "px";
+    overlay.style.height = H * k + "px";
+  }
+  new ResizeObserver(fit).observe(video);
+
+  function paint() {
+    if (!items.length) return;
+    const f = now(),
+      editing = video.paused && !document.fullscreenElement;
+    lanes.style.setProperty("--head", pct(f));
+    for (const item of items) {
+      const v = values[item.id],
+        active = item.spans.some(([a, b]) => a <= f && f < b);
+      item.box.hidden = !active || !v.visible;
+      item.box.classList.toggle(
+        "chosen",
+        editing && item.id === selection && !v.locked && !blocked,
+      );
+      item.row.classList.toggle("active", active);
+      item.box.style.pointerEvents =
+        v.locked || blocked || !editing ? "none" : "auto";
+    }
+  }
+  function layout() {
+    const sorted = order();
+    sorted.forEach((item, i) => {
+      const v = values[item.id];
+      const style = item.box.style;
+      style.zIndex = i + 1;
+      style.left = (v.x / W) * 100 + "%";
+      style.top = (v.y / H) * 100 + "%";
+      style.width = ((item.width * v.scale) / W) * 100 + "%";
+      style.height = ((item.height * v.scale) / H) * 100 + "%";
+      style.transform = "translate(-50%, -50%) rotate(" + v.rotation + "deg)";
+      item.img.style.opacity = v.opacity;
+      item.lane.style.order = item.row.style.order = -i;
+      item.row.setAttribute("aria-pressed", selection === item.id);
+      item.row.classList.toggle("modified", !same(v, saved[item.id]));
+      item.lane.classList.toggle("chosen", selection === item.id);
+      item.lane.classList.toggle("dim", !v.visible);
+      item.spans = spans(item);
+      item.label.textContent =
+        (v.locked ? "锁定 · " : "") +
+        (!v.visible ? "隐藏 · " : "") +
+        (item.spans.length
+          ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
+            " · " +
+            ((v.end - v.start) / fps).toFixed(2) +
+            "s"
+          : "不在成片中");
+      const key = JSON.stringify(item.spans);
+      if (key === item.last) return;
+      item.last = key;
+      item.lane.replaceChildren();
+      for (const [a, b] of item.spans) {
+        const bar = el("button", "layer-clip", item.lane);
+        bar.style.left = pct(a);
+        bar.style.width = pct(b - a);
+        bar.title =
+          item.name +
+          "  " +
+          (a / fps).toFixed(2) +
+          " – " +
+          (b / fps).toFixed(2) +
+          " s";
+        bar.setAttribute("aria-label", bar.title);
+        el("i", "trim-start", bar).dataset.op = "start";
+        el("span", "", bar).textContent = item.name;
+        el("i", "trim-end", bar).dataset.op = "end";
+        bar.onpointerdown = (e) =>
+          begin(e, item, e.target.dataset.op || "slide", [a, b]);
+        bar.onclick = (e) => {
+          if (!e.detail) pick(item, a);
+        };
+      }
+    });
+    paint();
+  }
+
+  function panel() {
+    const item = selected();
+    $("layer-inspector").hidden = !item;
+    $("no-selection").hidden = !!item || !!controls.selected();
+    $("layer-commit").hidden = !dirty();
+    $("layer-save").disabled = saving || conflict;
+    $("layer-discard").disabled = saving;
+    $("layer-undo").disabled = blocked || !undo.length;
+    $("layer-redo").disabled = blocked || !redo.length;
+    $("objects").inert = dirty();
+    $("inspector").inert = dirty();
+    if (!item) return;
+    const v = values[item.id];
+    $("layer-title").textContent = item.name;
+    $("layer-anchor").textContent =
+      (item.anchor === "source" ? "原工程" : "成片") + "帧 · " + fps + " FPS";
+    $("layer-props").disabled = v.locked || blocked;
+    $("layer-lock").setAttribute("aria-pressed", v.locked);
+    $("layer-lock").textContent = v.locked ? "已锁定" : "锁定图层";
+    $("layer-visible").setAttribute("aria-pressed", v.visible);
+    $("layer-visible").textContent = v.visible ? "显示" : "已隐藏";
+    $("layer-visible").disabled = blocked || v.locked;
+    $("layer-lock").disabled = blocked;
+    $("layer-locate").disabled = !item.spans.length;
+    $("layer-locate").textContent = item.spans.length
+      ? "定位 " + (item.spans[0][0] / fps).toFixed(2) + "s"
+      : "不在成片中";
+    const sorted = order();
+    $("raise").disabled = sorted.at(-1) === item;
+    $("lower").disabled = sorted[0] === item;
+    for (const input of inputs) {
+      const k = input.dataset.prop;
+      if (input !== document.activeElement || drag)
+        input.value = round(
+          v[k] * (["scale", "opacity"].includes(k) ? 100 : 1),
+        );
+    }
+    $("alpha-value").textContent = Math.round(100 * v.opacity) + "%";
+  }
+  function update() {
+    if (!items.length) return;
+    const { start, end } = current(),
+      mode = controls.mode();
+    let count = 0;
+    for (const item of items) {
+      item.row.hidden =
+        mode !== "all" &&
+        !item.spans.some(([a, b]) =>
+          mode === "frame"
+            ? a <= now() && now() < b
+            : a < end * fps && b > start * fps,
+        );
+      if (!item.row.hidden) count++;
+    }
+    if (count) $("empty").hidden = true;
+    $("layer-count").textContent = count + " / " + items.length;
+    paint();
+  }
+  function refresh() {
+    layout();
+    panel();
+    changed();
+  }
+  function clear() {
+    selection = null;
+    layout();
+    panel();
+  }
+  function pick(item, frame) {
+    if (blocked) return;
+    video.pause();
+    controls.clear();
+    selection = item.id;
+    if (frame !== undefined) seek(frame / fps);
+    refresh();
+  }
+  function locate(item) {
+    pick(item, item.spans[0]?.[0]);
+  }
+  function history(from, to) {
+    if (!from.length || blocked || drag) return;
+    to.push(values);
+    values = from.pop();
+    refresh();
+  }
+  function record(previous) {
+    if (same(previous, values)) return;
+    undo.push(previous);
+    if (undo.length > 100) undo.shift();
+    redo.length = 0;
+    $("layer-message").textContent = "";
+  }
+  function edit(patch) {
+    if (blocked || !selection || drag) return;
+    const v = values[selection];
+    if (v.locked && patch.locked !== false) return;
+    const old = values;
+    values = { ...values, [selection]: { ...v, ...patch } };
+    record(old);
+    refresh();
+  }
+  function reorder(direction) {
+    const list = order(),
+      i = list.indexOf(selected()),
+      j = i + direction;
+    if (!list[j] || blocked || values[selection].locked) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    const old = values;
+    values = { ...old };
+    // A total order also handles equal script z values.
+    list.forEach((item, z) => {
+      values[item.id] = { ...values[item.id], z };
+    });
+    record(old);
+    refresh();
+  }
+  for (const input of inputs) {
+    const k = input.dataset.prop;
+    const apply = () => {
+      let x = input.valueAsNumber;
+      if (!selection || !Number.isFinite(x)) return;
+      const v = values[selection];
+      if (k === "scale") x = clamp(x / 100, 0.001, 100);
+      if (k === "opacity") x = clamp(x / 100, 0, 1);
+      if (k === "start") x = clamp(Math.round(x), 0, v.end - 1);
+      if (k === "end")
+        x = clamp(
+          Math.round(x),
+          v.start + 1,
+          Math.max(limit(selected()), v.start + 1),
+        );
+      edit({ [k]: round(clamp(x, -1e8, 1e8)) });
+    };
+    if (input.type === "range") input.oninput = apply;
+    else input.onchange = apply;
+    input.onblur = panel;
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") input.blur();
+    };
+  }
+  $("layer-undo").onclick = () => history(undo, redo);
+  $("layer-redo").onclick = () => history(redo, undo);
+  $("raise").onclick = () => reorder(1);
+  $("lower").onclick = () => reorder(-1);
+  $("center-layer").onclick = () => edit({ x: W / 2, y: H / 2 });
+  $("layer-close").onclick = () => {
+    clear();
+    changed();
+  };
+  $("layer-locate").onclick = () => locate(selected());
+  $("layer-visible").onclick = () =>
+    edit({ visible: !values[selection].visible });
+  $("layer-lock").onclick = () => edit({ locked: !values[selection].locked });
+  $("layer-reset").onclick = () => edit(selected().defaults);
+  $("magnet").onclick = () => {
+    $("magnet").setAttribute("aria-pressed", (snap = !snap));
+  };
+
+  function begin(e, item, op, span) {
+    if (e.button !== 0 || blocked || drag) return;
+    e.preventDefault();
+    const frame = now(),
+      v = values[item.id];
+    pick(
+      item,
+      span && !(span[0] <= frame && frame < span[1]) ? span[0] : undefined,
+    );
+    if (v.locked) return;
+    const rect = overlay.getBoundingClientRect(),
+      ratio = W / rect.width;
+    const cx = rect.left + v.x / ratio,
+      cy = rect.top + v.y / ratio;
+    const points = [
+      frame,
+      0,
+      total,
+      ...parts.map((p) => p.offset),
+      ...items
+        .filter((other) => other !== item)
+        .flatMap((other) => other.spans.flat()),
+    ];
+    drag = {
+      op,
+      item,
+      span,
+      points,
+      cx,
+      cy,
+      ratio,
+      x: e.clientX,
+      y: e.clientY,
+      old: values,
+    };
+    // Capture on a stable ancestor. Trimming can rebuild the bar under the pointer.
+    (span ? lanes : overlay).setPointerCapture(e.pointerId);
+  }
+  function timeShift(e, dx) {
+    const {
+      op,
+      item,
+      span: [a, b],
+      points,
+      old,
+    } = drag;
+    const v = old[item.id],
+      duration = v.end - v.start,
+      end = limit(item);
+    const step = total / lanes.getBoundingClientRect().width;
+    let delta = Math.round(dx * step);
+    if (snap && !e.altKey && delta) {
+      let best = 6 * step,
+        fix = 0;
+      for (const edge of op === "slide" ? [a, b] : [op === "start" ? a : b]) {
+        for (const target of points) {
+          const d = target - edge - delta;
+          if (Math.abs(d) < best) {
+            best = Math.abs(d);
+            fix = d;
+          }
+        }
+      }
+      delta += fix;
+    }
+    if (!delta) return {};
+    if (op === "end") {
+      const last = nativeFrame(item, clamp(b - 1 + delta, 0, total - 1));
+      return { end: Math.max(v.start + 1, last + 1) };
+    }
+    const first = nativeFrame(item, clamp(a + delta, 0, total - 1));
+    if (op === "start") return { start: Math.min(first, v.end - 1) };
+    const start = clamp(
+      v.start + first - nativeFrame(item, a),
+      0,
+      Math.max(0, end - duration),
+    );
+    return { start, end: start + duration };
+  }
+  function move(e) {
+    if (!drag) return;
+    const { op, item, old, x, y, ratio, cx, cy, span } = drag;
+    const v = old[item.id],
+      dx = e.clientX - x,
+      dy = e.clientY - y;
+    let patch;
+    if (span) patch = timeShift(e, dx);
+    else if (op === "scale") {
+      const factor =
+        Math.hypot(e.clientX - cx, e.clientY - cy) /
+        Math.max(1, Math.hypot(x - cx, y - cy));
+      patch = { scale: round(clamp(v.scale * factor, 0.001, 100)) };
+    } else if (op === "rotation") {
+      const angle =
+        Math.atan2(e.clientY - cy, e.clientX - cx) - Math.atan2(y - cy, x - cx);
+      const deg = v.rotation + (angle * 180) / Math.PI;
+      patch = { rotation: e.shiftKey ? Math.round(deg / 15) * 15 : round(deg) };
+    } else {
+      let px = round(v.x + dx * ratio),
+        py = round(v.y + dy * ratio);
+      if (snap && !e.altKey) {
+        if (Math.abs(px - W / 2) < 5 * ratio) px = W / 2;
+        if (Math.abs(py - H / 2) < 5 * ratio) py = H / 2;
+      }
+      patch = { x: px, y: py };
+    }
+    values = { ...old, [selection]: { ...v, ...patch } };
+    layout();
+    panel();
+  }
+  function finish(cancel) {
+    if (!drag) return;
+    if (cancel) values = drag.old;
+    else record(drag.old);
+    drag = null;
+    refresh();
+  }
+  for (const node of [overlay, lanes]) {
+    node.onpointermove = move;
+    node.onpointerup = () => finish(false);
+    node.onpointercancel = () => finish(true);
+    node.onlostpointercapture = () => finish(true);
+  }
+
+  function key(e) {
+    if (!items.length || blocked || e.target.matches("input,select,textarea"))
+      return false;
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.code === "KeyZ" &&
+      (e.shiftKey ? redo : undo).length
+    ) {
+      if (e.shiftKey) history(redo, undo);
+      else history(undo, redo);
+    } else if (selection && e.key === "Escape") {
+      if (drag) finish(true);
+      else {
+        clear();
+        changed();
+      }
+    } else if (
+      selection &&
+      (e.altKey || e.shiftKey) &&
+      e.key.startsWith("Arrow")
+    ) {
+      const step = e.shiftKey ? 10 : 1,
+        v = values[selection];
+      const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+      const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+      edit({ x: v.x + dx * step, y: v.y + dy * step });
+    } else return false;
+    e.preventDefault();
+    return true;
+  }
+
+  function accept(s) {
+    saved = s.layerValues || {};
+    values = saved;
+    revision = s.layerRevision;
+    undo.length = redo.length = 0;
+    conflict = false;
+    $("layer-message").textContent = "";
+    layout();
+    panel();
+  }
+  function load(s) {
+    drag = null;
+    const m = s.meta;
+    version = s.version;
+    geometry = m.timeline;
+    [W, H] = m.canvas || m.size;
+    fps = m.fps;
+    total = 0;
+    parts = geometry.segments.map(([a, b]) => {
+      const offset = total;
+      total += b - a;
+      return { a, b, offset };
+    });
+    const list = $("layer-list");
+    list.replaceChildren();
+    lanes.replaceChildren();
+    overlay.replaceChildren();
+    items = (m.layers || []).map((info) => {
+      const item = { ...info };
+      const row = (item.row = el("button", "layer-row", list));
+      row.dataset.layer = info.id;
+      const thumb = el("img", "", row);
+      thumb.alt = "";
+      const desc = el("div", "", row);
+      el("strong", "", desc).textContent = info.name;
+      item.label = el("small", "", desc);
+      const box = (item.box = el("div", "sticker", overlay));
+      box.dataset.layer = info.id;
+      const img = (item.img = el("img", "", box));
+      img.alt = info.name;
+      img.draggable = false;
+      img.src = thumb.src = "/" + s.version + "." + info.index + ".png";
+      for (const pos of ["nw", "ne", "sw", "se", "turn"]) {
+        const handle = el("i", pos, box);
+        handle.dataset.op = pos === "turn" ? "rotation" : "scale";
+        handle.title = pos === "turn" ? "旋转 · Shift 吸附 15°" : "等比缩放";
+      }
+      box.onpointerdown = (e) => begin(e, item, e.target.dataset.op || "move");
+      row.onclick = () =>
+        pick(
+          item,
+          item.spans.some(([a, b]) => a <= now() && now() < b)
+            ? undefined
+            : item.spans[0]?.[0],
+        );
+      item.lane = el("div", "layer-lane", lanes);
+      item.lane.dataset.layer = item.id;
+      return item;
+    });
+    if (!selected()) selection = null;
+    $("layer-library").hidden = $("layer-tracks").hidden = !items.length;
+    accept(s);
+    fit();
+  }
+  function block(value) {
+    const next = !!(value || saving);
+    if (next !== blocked) {
+      blocked = next;
+      $("layer-list").inert = lanes.inert = blocked;
+      panel();
+      paint();
+    }
+  }
+  function status(s) {
+    if (!items.length || saving || s.version !== version || s.layerError)
+      return;
+    if (s.layerRevision === revision) return;
+    if (dirty() || drag) {
+      conflict = true;
+      $("layer-message").textContent =
+        "图层已从别处修改。请放弃草稿再读取新版。";
+      panel();
+    } else {
+      accept(s);
+      changed();
+    }
+  }
+  $("layer-discard").onclick = () => {
+    values = saved;
+    undo.length = redo.length = 0;
+    refresh();
+  };
+  $("layer-save").onclick = async () => {
+    if (blocked || !dirty() || conflict) return;
+    const changes = Object.fromEntries(
+      items
+        .filter((x) => !same(values[x.id], saved[x.id]))
+        .map((x) => [x.id, values[x.id]]),
+    );
+    saving = true;
+    block(true);
+    try {
+      const r = await fetch("/layers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version, revision, values: changes }),
+      });
+      if (!r.ok)
+        throw Error(
+          r.status === 409
+            ? "工程已变更，请核对版本。"
+            : "无法保存，请检查图层属性。",
+        );
+      const data = await r.json();
+      accept(data);
+    } catch (e) {
+      $("layer-message").textContent = e.message;
+    } finally {
+      saving = false;
+      block(false);
+      refresh();
+    }
+  };
+  window.addEventListener("beforeunload", (e) => {
+    if (dirty()) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+  return {
+    load,
+    status,
+    block,
+    update,
+    paint,
+    clear,
+    key,
+    dirty,
+    selected: () => selection,
+    revision: () => revision,
+  };
+}

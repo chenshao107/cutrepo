@@ -9,6 +9,7 @@ from threading import Lock, Thread
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import layers
 import ui
 import timeline
 from worker import Worker
@@ -46,7 +47,7 @@ def watch():
         version = str(time.time_ns())
         target = CACHE / (version + '.mp4')
         try:
-            job = subprocess.run([sys.executable, '-B', 'render.py', str(target), '--preview'],
+            job = subprocess.run([sys.executable, '-B', 'render.py', str(target), '--preview', '--interactive'],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             if job.returncode:
                 raise RuntimeError(job.stderr[-2000:])
@@ -58,6 +59,8 @@ def watch():
             with lock:
                 status.update(version=version, meta=meta, busy=False)
             for old in sorted(CACHE.glob('[0-9]*.mp4'))[:-2]:
+                for image in CACHE.glob(old.stem + '.*.png'):
+                    image.unlink(missing_ok=True)
                 old.unlink(missing_ok=True)
                 old.with_suffix('.json').unlink(missing_ok=True)
         except Exception as exc:
@@ -78,6 +81,13 @@ def atomic_json(path, value):
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
     temp.replace(path)
+
+
+def layer_data(meta):
+    changes, revision = layers.read()
+    values = {item['id']: layers.resolve(item['defaults'], changes.get(item['id'], {}))
+              for item in meta['layers']}
+    return dict(layerRevision=revision, layerValues=values)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -103,13 +113,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == '/':
             return self.reply(Path('web/index.html').read_bytes(), 'text/html; charset=utf-8')
-        if self.path in ('/controls.js', '/controls.css', '/timeline.js'):
+        if self.path in ('/controls.js', '/controls.css', '/timeline.js', '/layers.js', '/layers.css'):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((Path('web') / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         if self.path == '/status':
             with lock:
                 data = dict(status, notes=read_notes())
+                if 'meta' in status:
+                    try:
+                        data.update(layer_data(status['meta']))
+                    except (ValueError, OSError) as exc:
+                        data.update(error=str(exc), layerError=True)
             return self.reply(data)
+        if re.fullmatch(r'/[0-9]+[.][0-9]+[.]png', self.path):
+            path = CACHE / self.path[1:]
+            if path.is_file():
+                return self.reply(path.read_bytes(), 'image/png')
         if re.fullmatch(r'/[0-9]+\.mp4', self.path):
             path = CACHE / self.path[1:]
             if path.is_file():
@@ -174,13 +193,35 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.local() or self.headers.get('Content-Type') != 'application/json':
             return self.send_error(403)
-        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame', '/timeline'):
+        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame', '/timeline', '/layers'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
-            if not 0 < length <= 16384:
+            if not 0 < length <= (1048576 if self.path == "/layers" else 16384):
                 raise ValueError
             data = json.loads(self.rfile.read(length))
+            if self.path == '/layers':
+                with lock:
+                    if (status['busy'] or not status.get('version') or status.get('error')
+                            or data['version'] != status['version']):
+                        return self.send_error(409)
+                    meta = status['meta']
+                    changes, revision = layers.read()
+                    if data['revision'] != revision:
+                        return self.send_error(409)
+                    values = data['values']
+                    known = {item['id']: item['defaults'] for item in meta['layers']}
+                    if not isinstance(values, dict) or not values or not values.keys() <= known.keys():
+                        return self.send_error(400)
+                    for key, style in values.items():
+                        patch = layers.overrides(known[key], style)
+                        if patch:
+                            changes[key] = patch
+                        else:
+                            changes.pop(key, None)
+                    atomic_json(layers.FILE, changes)
+                    result = layer_data(meta)
+                return self.reply(result)
             if self.path == '/timeline':
                 with lock:
                     if (status['busy'] or not status.get('version')
@@ -217,9 +258,12 @@ class Handler(BaseHTTPRequestHandler):
                     record['build_time'] = edit.source_time(min(t, (edit.length-1)/edit.fps))
                     selected = data.get('object')
                     if selected is not None:
-                        if selected not in [spec['object']['id'] for spec in meta['controls']]:
+                        if selected not in ([spec['object']['id'] for spec in meta['controls']]
+                                            + [layer['id'] for layer in meta['layers']]):
                             return self.send_error(400)
                         record['object'] = selected
+                    if meta['layers']:
+                        record['layerRevision'] = data.get('layerRevision')
                     if self.path == '/note':
                         text = data['text'].strip()
                         if not text or len(text)>2000:

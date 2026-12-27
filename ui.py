@@ -125,3 +125,19 @@ def select(key, label, options, default):
     if not options or not all(isinstance(s, str) for s in options):
         raise ValueError('选项必须是非空字符串列表')
     return Control('select', key, label, default, options=list(options))
+
+
+layers = []
+
+
+def layer(id, name, source, **properties):
+    """Declare one editable still image or a Python-generated PIL image."""
+    from layers import Layer
+    if not isinstance(id, str) or not id.strip() or id in _object_ids:
+        raise ValueError(f"图层 ID 为空或重复: {id}")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("图层名不能为空")
+    item = Layer(id, name, source, **properties)
+    _object_ids.add(id)
+    layers.append(item)
+    return item

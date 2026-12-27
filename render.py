@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import layers
 import ui
 import main
 from timeline import Timeline
@@ -15,7 +16,11 @@ def render():
     parser.add_argument('--start', type=float, default=0)
     parser.add_argument('--end', type=float)
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--interactive', action='store_true',
+                        help='Write a clean preview plate and separate browser layers')
     args = parser.parse_args()
+    if args.interactive and not args.preview:
+        parser.error('--interactive requires --preview')
     clip = main.build()
     if not all(v and math.isfinite(v) and v > 0 for v in (clip.fps, clip.duration)):
         raise ValueError('build() must return a finite clip with a positive fps')
@@ -23,6 +28,12 @@ def render():
     clip = edit.apply(clip)
     dest = args.output
     dest.parent.mkdir(parents=True, exist_ok=True)
+    stack = layers.Stack(ui.layers, edit, list(map(int, clip.size)))
+    canvas = list(map(int, clip.size))
+    if args.interactive:
+        stack.assets(dest)
+    else:
+        clip = stack.apply(clip, layers.read()[0])
     if args.frame is not None:
         if not 0 <= args.frame < clip.duration:
             parser.error('frame time outside clip')
@@ -43,6 +54,7 @@ def render():
                          logger=None)
     if args.preview:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
+                    canvas=canvas, layers=stack.meta if args.interactive else [],
                     title=getattr(main, 'TITLE', 'main.py'),
                     fps=clip.fps, duration=clip.duration, size=list(map(int,clip.size)))
         dest.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False))

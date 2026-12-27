@@ -10,6 +10,74 @@ import time
 from urllib.request import urlopen
 
 
+def check_layers(root, page):
+    def drag(selector, dx, dy):
+        node = page.locator(selector)
+        node.scroll_into_view_if_needed()
+        box = node.bounding_box()
+        x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x+dx, y+dy, steps=6)
+        page.mouse.up()
+
+    def prop(key):
+        return float(page.locator(f'[data-prop="{key}"]').input_value())
+
+    page.click('.layer-row[data-layer="score"]')
+    score = '.sticker[data-layer="score"]'
+    clip = '.layer-lane[data-layer="score"] .layer-clip'
+    page.wait_for_selector(score+':visible')
+    assert page.locator(score+' img').evaluate('im=>im.naturalWidth') == 156
+    assert prop('x') == 469
+    drag(score,-36,18)
+    assert prop('x') < 440 and prop('y') > 125
+    page.keyboard.press('Control+z')
+    assert prop('x') == 469
+    page.click('#layer-redo')
+    drag(score+' .se',20,14)
+    assert prop('scale') > 110
+    drag(score+' .turn',18,2)
+    assert prop('rotation') > 5
+    page.click('#layer-lock')
+    assert page.locator('[data-prop="x"]').is_disabled()
+    page.click('#layer-lock')
+    page.click('#layer-visible')
+    assert not page.locator(score).is_visible()
+    page.click('#layer-visible')
+    page.click('#raise')
+    assert page.locator(score).evaluate('el=>el.style.zIndex') == '2'
+    page.click('#magnet')
+    start,end=prop('start'),prop('end')
+    drag(clip,-36,0)
+    assert prop('start') < start and prop('end')-prop('start') == end-start
+    drag(clip+' .trim-end',-15,0)
+    assert prop('end')-prop('start') < end-start
+    page.click('#layer-undo')
+    page.click('#layer-discard')
+    assert prop('x') == 469
+    page.keyboard.press('Alt+ArrowRight')
+    assert prop('x') == 470
+    version = page.evaluate("video.src")
+    page.click('#layer-save')
+    page.wait_for_selector('#layer-commit',state='hidden')
+    assert json.loads((root/'layers.json').read_text()) == {'score':{'x':1}}
+    assert page.evaluate('video.src') == version
+    page.reload()
+    page.wait_for_function('video.readyState >= 2')
+    page.click('.layer-row[data-layer="score"]')
+    assert prop('x') == 470
+    page.wait_for_timeout(300)
+    assert json.loads((root/'.review/state.json').read_text())['object'] == 'score'
+    page.click('#layer-reset')
+    page.click('#layer-save')
+    page.wait_for_selector('#layer-commit',state='hidden')
+    assert json.loads((root/'layers.json').read_text()) == {}
+    page.click('#layer-close')
+    page.click('#reset')
+    print('PASS image layers, transform, lock, order, trimming, undo and persistence')
+
+
 def check(root, browser):
     url = 'http://127.0.0.1:18787/'
     page = browser.new_page()
@@ -17,6 +85,7 @@ def check(root, browser):
     page.goto(url)
     page.wait_for_function('video.readyState >= 2')
     page.on("pageerror", lambda error: print("Browser error", error))
+    check_layers(root, page)
     assert page.locator('.field').count() == 7
     assert page.locator('.field:visible').count() == 0
     assert page.locator('.object:visible').count() == 3
@@ -182,7 +251,7 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
-        for item in ('timeline.py','main.py','render.py','server.py','worker.py','ui.py'):
+        for item in ('layers.py','timeline.py','main.py','render.py','server.py','worker.py','ui.py'):
             shutil.copy(item, root)
         for folder in ('assets','web'):
             shutil.copytree(folder, root / folder)

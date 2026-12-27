@@ -1,6 +1,6 @@
 // Ruler and player always refer to the last rendered cut. Stage source-frame
 // ranges separately so a pending reorder never silently reinterprets a selection.
-function setupTimeline({ video, current, select, controls }) {
+function setupTimeline({ video, current, select, controls, layers }) {
   const $ = (id) => document.getElementById(id);
   const strip = $("segments"),
     history = [];
@@ -32,7 +32,7 @@ function setupTimeline({ video, current, select, controls }) {
     const { time, start, end } = current();
     const frame = Math.round(time * source.fps);
     const total = frames(source.segments);
-    const blocked = busy || saving || controls.dirty();
+    const blocked = busy || saving || controls.dirty() || layers.dirty();
     const changed = dirty();
     const full = start === 0 && Math.round(end * source.fps) === total;
     const synced = !changed || aligned();
@@ -65,6 +65,7 @@ function setupTimeline({ video, current, select, controls }) {
     $("cut-actions").hidden = !changed;
     $("discard-cut").disabled = saving;
     $("tools").inert = !!changed;
+    layers.block(changed || saving || controls.dirty());
     const text = saving
       ? "正在渲染…"
       : changed

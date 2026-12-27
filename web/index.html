@@ -289,6 +289,7 @@
     }
   </style>
   <link rel="stylesheet" href="/controls.css" />
+  <link rel="stylesheet" href="/layers.css" />
   <header>
     <div class="logo"><i></i>CutRepo</div>
     <small> / </small><b id="title">本地审片</b><small>main.py</small
@@ -306,6 +307,10 @@
         <button data-mode="all" aria-pressed="true">全部</button>
       </div>
       <div id="objects"></div>
+      <div id="layer-library" hidden>
+        <div class="row"><h3>图层</h3><small id="layer-count" class="right"></small></div>
+        <div id="layer-list"></div>
+      </div>
       <p id="empty" class="muted" hidden>
         此处没有可调对象。切换到「全部」查看其他时间段。
       </p>
@@ -316,6 +321,7 @@
         <div id="stage">
           <video id="video" playsinline preload="auto"></video>
           <img id="still" hidden alt="当前帧试调预览" />
+          <div id="overlay"></div>
           <span id="badge" hidden>单帧试调</span>
         </div>
         <nav>
@@ -332,6 +338,16 @@
             <div id="cursor"></div>
           </div>
           <div id="ticks"></div>
+          <div id="layer-tracks" hidden>
+            <div id="lanes"></div>
+            <div class="row layer-bar">
+              <small>叠加轨</small>
+              <button id="magnet" aria-pressed="true" title="吸附播放头、切点和图层边缘。按 Alt 暂停">吸附</button>
+              <span class="right"></span>
+              <button id="layer-undo" title="Ctrl+Z">撤销</button>
+              <button id="layer-redo" title="Ctrl+Shift+Z">重做</button>
+            </div>
+          </div>
           <div class="toolbar">
             <button id="markIn">I　入点</button
             ><button id="markOut">O　出点</button
@@ -387,6 +403,46 @@
             锁定
           </button>
         </div>
+        <div id="layer-inspector" hidden>
+          <div class="row">
+            <h2 id="layer-title"></h2>
+            <button id="layer-close" class="right" aria-label="取消选择图层">×</button>
+          </div>
+          <div class="row layer-bar">
+            <button id="layer-locate" class="jump">定位</button>
+            <button id="layer-visible" aria-pressed="true">显示</button>
+            <button id="layer-lock" aria-pressed="false">锁定图层</button>
+          </div>
+          <fieldset id="layer-props">
+            <div class="layer-grid">
+              <label>中心 X<input type="number" data-prop="x" /></label>
+              <label>中心 Y<input type="number" data-prop="y" /></label>
+              <label>缩放 %<input type="number" data-prop="scale" min=".1" max="10000" step=".1" /></label>
+              <label>旋转 °<input type="number" data-prop="rotation" step=".1" /></label>
+            </div>
+            <label class="alpha-row">透明度<input type="range" data-prop="opacity" min="0" max="100" /><output id="alpha-value"></output></label>
+            <div class="row layer-bar">
+              <button id="center-layer">居中</button>
+              <button id="raise">上移一层</button>
+              <button id="lower">下移一层</button>
+            </div>
+            <h3 id="layer-anchor"></h3>
+            <div class="layer-grid">
+              <label>入帧<input type="number" min="0" data-prop="start" /></label>
+              <label>出帧（不含）<input type="number" min="1" data-prop="end" /></label>
+            </div>
+            <div class="row layer-bar">
+              <button id="layer-reset">恢复脚本默认值</button>
+            </div>
+          </fieldset>
+        </div>
+        <div id="layer-commit" hidden>
+          <div class="row">
+            <button id="layer-discard">放弃调整</button>
+            <button id="layer-save" class="primary right">保存图层</button>
+          </div>
+          <p id="layer-message" role="status"></p>
+        </div>
         <div id="inspector" hidden>
           <div class="row">
             <h2 id="object-title"></h2>
@@ -433,6 +489,7 @@
       <div id="notes"></div>
     </aside>
   </main>
+  <script src="/layers.js"></script>
   <script src="/timeline.js"></script>
   <script src="/controls.js"></script>
   <script>
@@ -473,7 +530,8 @@
       time: clamp(v.currentTime),
       start: a,
       end: b,
-      object: controls.selected(),
+      object: layers.selected() || controls.selected(),
+      layerRevision: layers.revision(),
     });
     const controls = setupControls({
       video: v,
@@ -481,13 +539,16 @@
       current: state,
       fps: () => F,
       changed: draw,
+      onPick: () => layers.clear(),
     });
-    const cuts = setupTimeline({ video: v, current: state, select, controls });
+    const layers = setupLayers({video: v, seek, current:state, controls, changed:draw});
+    const cuts = setupTimeline({ video: v, current: state, select, controls, layers });
     function draw() {
       if (!D) return;
       if (ready) {
         controls.filter();
         cuts.update();
+        layers.update();
       }
       $("clock").textContent = fmt(clamp(v.currentTime));
       $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";
@@ -547,6 +608,7 @@
     function tick() {
       if (v.paused) return;
       controls.filter();
+      layers.paint();
       if (loop && v.currentTime >= b) seek(a);
       requestAnimationFrame(tick);
     }
@@ -561,7 +623,7 @@
       v.muted = !v.muted;
       $("mute").textContent = v.muted ? "打开声音" : "静音";
     };
-    $("full").onclick = () => v.requestFullscreen();
+    $("full").onclick = () => $("stage").requestFullscreen();
     function step(n) {
       v.pause();
       seek(Math.min(D - 1 / F, snap(v.currentTime + n / F)));
@@ -593,6 +655,7 @@
       }
     };
     document.onkeydown = (e) => {
+      if (layers.key(e)) return;
       if (
         e.target.matches("textarea,input,select") ||
         e.ctrlKey ||
@@ -652,7 +715,7 @@
     $("copy").onclick = async () => {
       const s =
         "main.py · " +
-        (controls.selected() ? controls.selected() + " · " : "") +
+        (state().object ? state().object + " · " : "") +
         range(a, b) +
         " · " +
         F +
@@ -672,7 +735,7 @@
       return x;
     }
     function notes(list) {
-      const key = JSON.stringify(list) + ver;
+      const key = JSON.stringify(list) + ver + layers.revision();
       if (key === notesKey) return;
       notesKey = key;
       $("count").textContent = list.length;
@@ -690,7 +753,7 @@
           tag.textContent = "对象 · " + n.object + "　";
           row.append(tag);
         }
-        if (n.version !== ver) row.append("旧版时间码　");
+        if (n.version !== ver || (n.layerRevision && n.layerRevision !== layers.revision())) row.append("旧版时间码　");
         row.append(
           button("删除", async () => {
             if (confirm("删除这条反馈？")) await post("/delete", { id: n.id });
@@ -713,7 +776,8 @@
         a = 0;
         b = D;
       } else b = Math.min(b, D);
-      controls.load(m.controls || [], D);
+      controls.load(m.controls || [], D, m.layers?.length);
+      layers.load(s);
       if (cuts.load(m, s.version)) {
         a = 0;
         b = D;
@@ -751,7 +815,8 @@
             ? "● 正在渲染"
             : "● 预览已更新";
         $("error").textContent = s.error || "";
-        if (s.version && s.version !== ver) load(s);
+        if (s.version && s.version !== ver && !s.layerError) load(s);
+        layers.status(s);
         controls.status(s);
         cuts.status(s);
         notes(s.notes);

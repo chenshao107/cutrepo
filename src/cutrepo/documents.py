@@ -48,13 +48,19 @@ def stamp(path):
     return [stat.st_mtime_ns, stat.st_size]
 
 
+def track_file(file):
+    """Track trusted media outside the project as well as local document inputs."""
+    inputs = _inputs.get()
+    if inputs is not None:
+        name = file.relative_to(Path.cwd()) if file.is_relative_to(Path.cwd()) else file
+        inputs.setdefault(str(name), stamp(file))
+
+
 def project_file(path):
     file = Path(path).resolve()
     if not file.is_relative_to(Path.cwd()):
         raise ValueError(f'请选择工程内的文件 · {path}')
-    inputs = _inputs.get()
-    if inputs is not None:
-        inputs.setdefault(str(file.relative_to(Path.cwd())), stamp(file))
+    track_file(file)
     if not file.is_file():
         raise ValueError(f'请选择工程内的文件 · {path}')
     return file.relative_to(Path.cwd())

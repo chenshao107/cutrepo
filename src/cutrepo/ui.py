@@ -165,14 +165,16 @@ def _check_track(id, name):
         raise ValueError("轨道名不能为空")
 
 
-def audio(id, name, source, *, start=0, end=None, in_point=0, anchor='output',
+def audio(id, name, source, *, start=0, end=None, in_point=0, handles=(0, 0), anchor='output',
           volume=1, muted=False, fade_in=0, fade_out=0, locked=False):
     """Declare a sound from a local media file. Times in seconds, gain is linear."""
     from pathlib import Path
     from .audio import Sound
+    from .media import MediaSource
     _check_track(id, name)
     settings = dict(volume=volume, muted=muted, fade_in=fade_in, fade_out=fade_out, locked=locked)
-    item = Sound(id, name, Path(source), anchor, start, end, in_point, settings, locations.caller())
+    path = source if isinstance(source, MediaSource) else Path(source)
+    item = Sound(id, name, path, anchor, start, end, in_point, settings, locations.caller(), handles)
     _object_ids.add(id)
     sounds.append(item)
     return item
@@ -188,10 +190,11 @@ def layer(id, name, source, **properties):
     return item
 
 
-def video(id, name, source, *, in_point=0, process=None, **properties):
+def video(id, name, source, *, in_point=0, crop=None, size=None, handles=(0, 0),
+          process=None, **properties):
     """Declare a silent overlay. Time arguments are seconds. process(RGB) may return RGBA."""
     from .video import Video
-    return layer(id, name, Video(source, in_point, process), **properties)
+    return layer(id, name, Video(source, in_point, process, crop, size, handles), **properties)
 
 
 def source_layer(id, name, source, *, render, size, language='text', key='main',

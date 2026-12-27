@@ -1,0 +1,133 @@
+"""Decode original footage without a preparation step or persistent side files."""
+from pathlib import Path
+import json
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from moviepy.config import FFMPEG_BINARY
+import numpy as np
+from PIL import Image
+
+from cutrepo import MediaSource, Project, Timeline, audio, documents
+from cutrepo.layers import Layer, Stack
+from cutrepo.scene import Store
+from cutrepo.video import Video
+
+
+class MediaTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.path = self.root/'original.mp4'
+        subprocess.run([FFMPEG_BINARY, '-loglevel', 'error',
+                        '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=10:duration=2',
+                        '-f', 'lavfi', '-i', 'sine=duration=2:frequency=200',
+                        '-af', "volume=enable='lt(t,1)':volume=0",
+                        '-c:v', 'libx264', '-c:a', 'aac', str(self.path)], check=True)
+        self.source = MediaSource(self.path)
+
+    def test_repeated_seek_and_audio(self):
+        raw = self.path.read_bytes()
+        with documents.track_inputs() as inputs:
+            base = self.source.clip(fps=20)
+        self.addCleanup(base.close)
+        self.assertEqual(inputs[str(self.path)], documents.stamp(self.path))
+        self.assertEqual(base.size, (96, 64))
+        self.assertEqual(base.audio.nchannels, 2)
+        reference = [base.get_frame(i/20) for i in range(40)]
+        for frame in [3, 25, 26, 27, 28, 29, 33, 7, 38, 2]:
+            np.testing.assert_array_equal(base.get_frame(frame/20), reference[frame])
+        edit = Timeline(20, 40, [[24,32], [2,10], [24,32]])
+        output = edit.apply(base)
+        np.testing.assert_array_equal(output.get_frame(.8), reference[24])
+        sound = output.audio.get_frame(np.arange(0, 1.2, 1/1000))
+        self.assertGreater(abs(sound[:400]).max(), .03)
+        self.assertLess(abs(sound[400:800]).max(), .001)
+        np.testing.assert_array_equal(sound[:400], sound[800:])
+        with self.source.clip(1.2, 1.6, fps=20, crop=(2, 4, 18, 16)) as second:
+            self.assertEqual(second.duration, .4)
+            self.assertEqual(second.audio.get_frame(0).shape, (2,))
+            np.testing.assert_array_equal(second.get_frame(0), reference[24][4:20,2:20])
+        self.assertEqual(self.path.read_bytes(), raw)
+        self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_crop_handles_preview_and_independent_instances(self):
+        def process(frame):
+            self.assertEqual(frame.shape, (12, 16, 3))
+            frame[:, :, 0] = 0
+            return frame
+
+        def project():
+            spec = Video(self.source, .5, process, (0, 4, 32, 24), (16, 12), (.3, 4))
+            layer = Layer('zoom', 'Zoom', spec, start=.5, end=1)
+            edit = Timeline(20, 40)
+            stack = Stack([layer], edit, (96,64), self.root)
+            self.addCleanup(stack.close)
+            meta = dict(timeline=edit.data(), layers=stack.meta, controls=[], canvas=[96,64])
+            return stack, Project(meta, store=Store(self.root))
+
+        stack, p = project()
+        self.assertEqual(p.objects['zoom'].timing.in_point, 10)
+        self.assertEqual(p.objects['zoom'].timing.end, 20)
+        self.assertEqual(stack.meta[0]['media']['first'], 4)
+        self.assertEqual(stack.meta[0]['media']['stop'], 40)
+        copy = p.duplicate('zoom')
+        copy.timing.start = 4
+        copy.timing.end = 25
+        with self.assertRaises(ValueError):
+            copy.timing.start = 3
+        p.save()
+        stack, q = project()
+        self.assertEqual(q.objects[copy.id].timing.in_point, 4)
+        self.assertEqual(q.objects['zoom'].timing.in_point, 10)
+        stack.assets(self.root/'preview.mp4')
+        with Image.open(self.root/'preview.0.0.webp') as sheet:
+            tile = np.asarray(sheet.crop((0,0,16,12)).convert('RGB'))
+        with self.source.clip(fps=20, audio=False) as base:
+            self.assertIsNone(base.audio)
+            rgb = stack.apply(base, project=q).get_frame(.2)
+            np.testing.assert_array_equal(rgb[26:38,40:56], tile)
+
+    def test_render_from_shared_original_without_cache(self):
+        project = self.root/'project'
+        project.mkdir()
+        (project/'main.py').write_text(
+            'from cutrepo import MediaSource, ui\n'
+            'live = MediaSource("../original.mp4")\n'
+            'ui.video("detail", "Detail", live, start=.1, end=.3, in_point=1.1, '
+            'crop=(8, 6, 24, 24), size=(16, 16), handles=(.1, .1))\n'
+            'ui.audio("voice", "Voice", live, start=0, end=.5, in_point=1, handles=(.2,.2))\n'
+            'def build(): return live.clip(1, 1.5, fps=20, audio=False)\n')
+        state = Project.open(project)
+        state.objects['detail'].timing.end = 7
+        state.objects['voice'].timing.in_point = 23
+        state.save()
+        data = (project/'scene.json').read_bytes()
+        clean = self.root/'clean'
+        clean.mkdir()
+        for name in ('main.py', 'scene.json'):
+            (clean/name).write_bytes((project/name).read_bytes())
+        subprocess.run([sys.executable, '-B', '-m', 'cutrepo.render', 'test.mp4',
+                        '--interactive', '--preview'], cwd=clean, check=True)
+        inputs = json.loads((clean/'test.inputs.json').read_bytes())
+        self.assertIn(self.path, [(clean/name).resolve() for name in inputs])
+        self.assertEqual((clean/'scene.json').read_bytes(), data)
+        self.assertEqual(Project.open(clean).objects['voice'].timing.in_point, 23)
+        self.assertEqual(Project.open(clean).objects['detail'].timing.end, 7)
+
+    def test_audio_handles_and_bounds(self):
+        sound = audio.Sound('a','voice', self.source, 'source', 0, .5, .8,
+                            dict(volume=1, muted=False, locked=False, fade_in=0, fade_out=0),
+                            None, (.1, .5))
+        meta = sound.prepare(Timeline(20,40))
+        self.assertEqual(meta['media'], dict(first=14, stop=36))
+        self.assertEqual(meta['defaults']['in_point'], 16)
+        for opts in [dict(start=-.001), dict(start=1,end=1), dict(end=2.2), dict(crop=(1,0,96,64)),
+                     dict(size=(3,-2)), dict(fps=0), dict(crop=(True,0,3,4))]:
+            with self.assertRaises(ValueError):
+                self.source.clip(**dict({'fps':20}, **opts))
+        with self.assertRaises(ValueError):
+            self.source.clip(fps=20, crop=(0,0,3.2,4))

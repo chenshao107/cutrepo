@@ -205,8 +205,13 @@ class Layer:
                 defaults["sources"] = self.media.sources
         if self.media:
             media = self.media.meta
-            defaults["in_point"] = media["first"]
-            end = start + media["stop"] - media["first"]
+            if isinstance(self.media, VideoSource):
+                # The available handles include frames beyond the initial edit.
+                defaults["in_point"] = self.media.first
+                end = start + self.media.stop - self.media.first
+            else:
+                defaults["in_point"] = media["first"]
+                end = start + media["stop"] - media["first"]
             if media.get("still"):
                 media["stop"] = max(limit, media["stop"])
             width, height = self.media.size

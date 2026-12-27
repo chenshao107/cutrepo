@@ -8,6 +8,7 @@ import subprocess
 import numpy as np
 
 from . import documents
+from .media import MediaSource, with_handles
 
 RATE = 44100
 BLOCK = 4 * RATE
@@ -18,20 +19,24 @@ FIELDS = ('volume', 'muted', 'fade_in', 'fade_out', 'locked')
 class Sound:
     id: str
     name: str
-    path: Path
+    path: Path | MediaSource
     anchor: str
     start: float
     end: float | None
     in_point: float
     settings: dict
     definition: dict | None
+    handles: tuple = (0, 0)
 
     def prepare(self, timeline):
         from moviepy.video.io.ffmpeg_reader import ffmpeg_parse_infos
         if self.anchor not in ('source', 'output'):
             raise ValueError('音频时间依据应为 source 或 output')
-        path = documents.project_file(self.path)
-        info = ffmpeg_parse_infos(str(path.resolve()))
+        if isinstance(self.path, MediaSource):
+            path, info = self.path.path, self.path.info
+        else:
+            path = documents.project_file(self.path)
+            info = ffmpeg_parse_infos(str(path.resolve()))
         if not info.get('audio_found') or not info.get('duration'):
             raise ValueError(f'{path} 没有可用的音轨')
         fps = timeline.fps
@@ -48,11 +53,12 @@ class Sound:
         start = frame(self.start)
         end = frame(self.end) if self.end is not None else start + length - first
         defaults = dict(self.settings, start=start, end=end, in_point=first)
+        stop = first + end - start
+        if stop > length:
+            raise ValueError(f'{self.id} 超出音频素材的 {length} 帧')
         item = dict(id=self.id, name=self.name, anchor=self.anchor, kind='audio',
                     path=str(path), definition=self.definition, defaults=defaults,
-                    media=dict(first=first, stop=first + end - start))
-        if item['media']['stop'] > length:
-            raise ValueError(f'{self.id} 超出音频素材的 {length} 帧')
+                    media=with_handles(first, stop, length, fps, self.handles))
         validate(item, defaults)
         return item
 
@@ -99,6 +105,15 @@ def _decode(path, block):
 def decoder():
     # One cache per project version, shared by copies and repeated cuts.
     return lru_cache(maxsize=12)(_decode)
+
+
+def read_samples(read, path, positions):
+    samples = np.empty((len(positions), 2), dtype=np.float32)
+    blocks = positions // BLOCK
+    for block in np.unique(blocks):
+        mask = blocks == block
+        samples[mask] = read(path, int(block))[positions[mask] % BLOCK]
+    return samples
 
 
 def waveform(root, item, fps, read):
@@ -155,11 +170,7 @@ class Mixer:
                 gain *= np.clip((times - origin) / (v['fade_in'] * RATE), 0, 1)
             if v['fade_out']:
                 gain *= np.clip((stop - times) / (v['fade_out'] * RATE), 0, 1)
-            blocks = source // BLOCK
-            for block in np.unique(blocks):
-                mask = blocks == block
-                data = self.read(path, int(block))
-                result[indexes[mask]] += data[source[mask] % BLOCK] * gain[mask, None]
+            result[indexes] += read_samples(self.read, path, source) * gain[:, None]
         return result
 
     def apply(self, clip):

@@ -410,6 +410,31 @@ ui.svg("pointer", "箭头", {
 }, size=(80, 80), start=0, end=2)
 ```
 
+### 非破坏性编辑
+
+**原文件只读。** 剪辑决定留在 Python 和 `scene.json`。删除预览缓存后，保留工程、原素材和运行环境就能重新导出。原文件可以在工程内，也可以由可信脚本直接引用共享素材库。迁移时要带齐引用的文件并保持相对路径，或在 Python 里重新指定位置。
+
+例如从一段 1920×1080 的录播取 20 秒，第 5 到 8 秒同步放大右下角。主画面和特写独立读取同一份原片，只有主画面播放原声。
+
+```python
+from cutrepo import MediaSource, ui
+
+live = MediaSource("assets/live.mp4")
+
+ui.video("gift", "送礼特写", live, start=5, end=8, in_point=225,
+         crop=(1400, 820, 400, 120), size=(600, 180),
+         position=(640, 560), handles=(1, 2))
+
+def build():
+    return live.clip(220, 240, fps=30, size=(1280, 720))
+```
+
+- `clip` 以秒指定原片的左闭右开区间，按工程帧率对齐，返回 MoviePy 视频对象。剪辑、复制和重排继续用主轨或 Python 完成。此例的主轨第 0 帧对应原片第 220 秒。修改区间起点会改变时间映射，需核对已有切点。
+- `crop=(左, 上, 宽, 高)` 使用原始像素，随后 `size=(宽, 高)` 指定处理尺寸，最后才叠加位置、缩放和旋转。省略 `size` 保持裁切后的尺寸。传入的宽高按指定值缩放，需保持比例时请自行计算。需要直接操作帧，可用 `with live.reader(30) as reader:` 和 `reader.frame(6750)` 取得原片第 225 秒的 RGB 数组。
+- `ui.video` 和 `ui.audio` 的 `handles=(前, 后)` 指定可向外修剪的余量，单位秒，默认为零。此例初始显示 3 秒，最多可向前拉 1 秒、向后拉 2 秒，遇到文件边界会截断。预览会额外处理这段余量。改源码中的范围可以重新取用原片其他部分。
+- 有原声时 `clip` 按需读取立体声音频。想单独微调时可给 `clip` 传 `audio=False`，再声明 `ui.audio("voice", "原声", live, in_point=220, start=0, end=20, anchor="source")`，避免声音重复。直接传给 `ui.audio` 的普通路径仍限制在工程内。
+- 原片按需解码，顺播复用读取进程，跳切时重新定位。预览生成的底片、波形和 WebP 图块可重建。清理缓存请保留审片反馈和选区记录，勿直接清空整个 `.review/`。
+
 ### 把第二条视频叠在主轨上
 
 例如，成片第 5 至 8 秒需要一个闹钟。从一条绿幕视频的第 1 秒开始取 3 秒，在 `main.py` 声明图层后，可以直接在网页上拖动、旋转、缩放、修剪或复制它。
@@ -424,8 +449,8 @@ ui.video("clock", "闹钟", "assets/clock.mp4",
 ```
 
 - **选片**　声明时用秒。换成 `anchor="source"` 可让叠加画面跟随原片的台词和跳切。省略 `process` 就是普通画中画。视频图层静音，需要原声时用 `ui.audio` 引用同一文件和区间。网页目前只支持直接添加静态 PNG。
-- **处理**　`process(rgb)` 接收原尺寸的 RGB uint8 数组，返回同尺寸的 RGB 或 RGBA 数组或 Pillow 图像。使用确定性的逐帧函数，允许随机跳转。可用 `lambda rgb: green_screen(rgb, threshold=12, softness=138, spill=1)` 调整绿色判定阈值、过渡宽度和去溢色强度。绿色主体也可能被抠除。
-- **微调**　网页与 `Project` 都按工程帧率计帧。拖整条保持素材入帧不变，等价于同时更新 `start` 和 `end`。只移动左边缘时，`timing.in_point` 跟着增减。修短之后还可以单独改「素材入帧」，保持时间条位置和长度。调整范围限于脚本声明的素材区间，想要更多余量可先在脚本里多留几帧。
+- **处理**　`process(rgb)` 接收裁切及缩放后的 RGB uint8 数组，返回同尺寸的 RGB 或 RGBA 数组或 Pillow 图像。使用确定性的逐帧函数，允许随机跳转。可用 `lambda rgb: green_screen(rgb, threshold=12, softness=138, spill=1)` 调整绿色判定阈值、过渡宽度和去溢色强度。绿色主体也可能被抠除。
+- **微调**　网页与 `Project` 都按工程帧率计帧。拖整条保持素材入帧不变，等价于同时更新 `start` 和 `end`。只移动左边缘时，`timing.in_point` 跟着增减。修短之后还可以单独改「素材入帧」，保持时间条位置和长度。调整范围包含脚本声明的素材区间和两端的 `handles`。
 - **成本**　浏览器预览把声明范围逐帧处理，按每组最多 16 帧写成无损 WebP，单帧长边最多 512 像素。导出重新读取原视频。省略 `end` 会处理从素材入点到文件末尾的全部内容，长录播请明确指定所需短区间。
 
 ### 独立音频对象
@@ -471,7 +496,7 @@ cutrepo render output/frame.png --frame 4.1
 
 当前选区写入 `.review/state.json`，待办写入 `.review/notes.json`，已处理的意见保存在 `.review/notes-archive.json`。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
+服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。长回放用原片时间区间定位，按需解码。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
 运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py`、`python3 tests/test_source_editor.py`、`python3 tests/test_audio.py` 和 `python3 tests/test_feedback.py`。五组测试使用临时工程，前两组分别监听 18787 和 18789，可用 `CHROMIUM` 指定浏览器路径。后三组使用临时端口，可用 `CUTREPO_CHROMIUM` 指定浏览器路径。
 

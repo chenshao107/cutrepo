@@ -6,6 +6,8 @@ from typing import Callable
 
 from PIL import Image
 
+from .media import MediaSource, with_handles
+
 
 def write_sheets(dest, index, grid, frames):
     """Group consecutive preview tiles without retaining the whole animation."""
@@ -24,9 +26,12 @@ def write_sheets(dest, index, grid, frames):
 
 @dataclass(frozen=True)
 class Video:
-    path: str | Path
+    path: str | Path | MediaSource
     in_point: float
     process: Callable | None
+    crop: tuple | None = None
+    size: tuple | None = None
+    handles: tuple = (0, 0)
 
 
 def green_screen(frame, *, threshold=22, softness=100, spill=1.0):
@@ -48,29 +53,26 @@ def green_screen(frame, *, threshold=22, softness=100, spill=1.0):
 
 class VideoSource:
     def __init__(self, spec, root, fps, duration):
-        from moviepy.video.io.ffmpeg_reader import ffmpeg_parse_infos
-        self.path = root / spec.path
-        self.process = spec.process
-        self.fps = fps
-        data = ffmpeg_parse_infos(str(self.path))
-        self.size = tuple(data['video_size'])
-        frames = round(data['video_duration'] * fps)
-        first = round(spec.in_point * fps)
-        stop = frames if duration is None else first + duration
-        if not 0 <= first < stop <= frames:
-            raise ValueError(f'{spec.path} 素材可用帧 [0, {frames})，请求 [{first}, {stop})')
+        self.source = spec.path if isinstance(spec.path, MediaSource) else MediaSource(root / spec.path)
+        self.spec, self.fps = spec, fps
+        with self.open() as reader:
+            self.size = reader.size
+            first = round(spec.in_point * fps)
+            stop = reader.frames if duration is None else first + duration
+            reader.validate(first, stop)
+            self.first, self.stop = first, stop
+            window = with_handles(first, stop, reader.frames, fps, spec.handles)
         ratio = min(1, 512 / max(self.size))
         w, h = (max(1, round(side*ratio)) for side in self.size)
-        self.meta = dict(first=first, stop=stop, width=w, height=h, grid=4)
+        self.meta = dict(**window, width=w, height=h, grid=4)
 
     def open(self):
-        from moviepy import VideoFileClip
-        return VideoFileClip(str(self.path), audio=False)
+        return self.source.reader(self.fps, crop=self.spec.crop, size=self.spec.size)
 
     def frame(self, reader, index):
         import numpy as np
-        rgb = reader.get_frame(index / self.fps)
-        pixels = self.process(rgb) if self.process is not None else rgb
+        rgb = reader.frame(index)
+        pixels = self.spec.process(rgb.copy()) if self.spec.process is not None else rgb
         if isinstance(pixels, np.ndarray) and pixels.dtype == np.uint8:
             pixels = Image.fromarray(pixels)
         if not isinstance(pixels, Image.Image) or pixels.size != self.size:

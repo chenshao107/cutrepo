@@ -320,6 +320,7 @@
         <div id="stage">
           <video id="video" playsinline preload="auto"></video>
           <img id="still" hidden alt="当前帧试调预览" />
+          <img id="focus-frame" hidden alt="已保存代码的当前帧" />
           <div id="overlay"></div>
           <span id="badge" hidden>单帧试调</span>
         </div>
@@ -644,6 +645,7 @@
     function draw() {
       if (!D) return;
       if (ready) {
+        if (controls.dirty() || layers.dirty() || cuts.hasDraft()) hideFocus();
         controls.filter();
         cuts.update();
         layers.update();
@@ -866,6 +868,27 @@
         $("notes").append(row);
       }
     }
+    const focusFrame = $("focus-frame");
+    let focusRequest;
+    function hideFocus() {
+      focusRequest = null;
+      focusFrame.hidden = true;
+    }
+    v.addEventListener("play", hideFocus);
+    v.addEventListener("seeking", hideFocus);
+    function previewFocus(s) {
+      const f = s.focus;
+      if (!f || !s.busy || s.error || s.version !== ver || !ready || !v.paused ||
+          Math.abs(v.currentTime - f.time) > 0.5 / F ||
+          layers.dirty() || controls.dirty() || cuts.hasDraft()) return hideFocus();
+      if (focusRequest === f.version) return;
+      focusRequest = f.version;
+      focusFrame.onload = () => {
+        if (focusRequest === f.version && v.paused && !layers.dirty() && !controls.dirty())
+          focusFrame.hidden = false;
+      };
+      focusFrame.src = "./" + f.version + ".focus.jpg";
+    }
     function load(s) {
       const old = v.currentTime,
         all = b === D && a === 0,
@@ -926,7 +949,13 @@
             ? "● 正在渲染"
             : "● 预览已更新";
         $("error").textContent = s.error || "";
+        previewFocus(s);
+        if (!focusFrame.hidden) $("status").textContent = "● 当前帧已更新，正在渲染视频";
         if (s.version && s.version !== ver && !s.layerError) {
+          if (controls.hasDraft() || cuts.hasDraft()) {
+            $("status").textContent = "工程有新版，请先记录并撤销未保存的试调或剪辑";
+            return setTimeout(poll, 500);
+          }
           if (layers.dirty()) {
             $("status").textContent = "工程有新版，请先处理图层草稿";
             layers.stale();
@@ -946,7 +975,7 @@
       } catch {
         $("status").textContent = "● 连接中断";
       }
-      setTimeout(poll, 700);
+      setTimeout(poll, 400);
     }
     poll();
   </script>

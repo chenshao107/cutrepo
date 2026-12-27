@@ -10,6 +10,7 @@ def render():
     parser = argparse.ArgumentParser()
     parser.add_argument('output', type=Path)
     parser.add_argument('--frame', type=float)
+    parser.add_argument('--focus', type=float, help=argparse.SUPPRESS)
     parser.add_argument('--start', type=float, default=0)
     parser.add_argument('--end', type=float)
     parser.add_argument('--preview', action='store_true')
@@ -26,6 +27,13 @@ def render():
         source.close()
 
 
+def preview_image(clip, t):
+    import numpy as np
+    from PIL import Image
+    # MoviePy ColorClip may yield int64 RGB arrays.
+    return Image.fromarray(np.asarray(clip.get_frame(t), dtype=np.uint8)).convert('RGB')
+
+
 def export(args, parser, project, source, stack):
     import main
     edit = project.timeline
@@ -34,6 +42,17 @@ def export(args, parser, project, source, stack):
     dest.parent.mkdir(parents=True, exist_ok=True)
     canvas = list(map(int, clip.size))
     if args.interactive:
+        if args.focus is not None and 0 <= args.focus < clip.duration:
+            # Publish just the playhead before expensive sprite sheets and encoding.
+            try:
+                composed = stack.apply(clip, project=project)
+                image = preview_image(composed, args.focus)
+                image.thumbnail((960, 540))
+                tmp = dest.with_suffix('.focus.tmp')
+                image.save(tmp, 'JPEG', quality=90)
+                tmp.replace(dest.with_suffix('.focus.jpg'))
+            finally:
+                stack.close()
         stack.assets(dest)
     else:
         clip = stack.apply(clip, project=project)
@@ -58,9 +77,8 @@ def export(args, parser, project, source, stack):
                                         '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
                          logger=None)
     if args.interactive:
-        from PIL import Image
         t = min(clip.duration*.42, max(0, clip.duration-1/clip.fps))
-        cover = Image.fromarray(clip.get_frame(t)).convert('RGB')
+        cover = preview_image(clip, t)
         cover.thumbnail((480, 270))
         cover.save(dest.with_suffix('.jpg'), quality=85)
     if args.preview:

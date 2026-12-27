@@ -131,6 +131,27 @@ def browser_check(page, root, url):
     assert 'cyan' in content.inner_text()
     assert not errors, errors
     print('PASS source editing, search, recovery, preview, save and reload')
+    page.wait_for_selector('#locations [data-target=覆盖]')
+    assert 'scene.json:' in page.inner_text('#locations')
+    page.click('#next-text')
+    page.wait_for_selector('#locations [data-target=内容]')
+    assert 'main.py:' in page.inner_text('#locations')
+    page.wait_for_function('!video.seeking')
+    page.wait_for_timeout(350)
+    old = page.evaluate('video.currentTime')
+    # Hold the encoder long enough to observe the early, composited still.
+    slow = DEMO.replace("'DEF'", "'after save'").replace('def frame(t):',
+        'def frame(t):\n        if 0.05 < t < 0.2: __import__("time").sleep(1)')
+    (root/'main.py').write_text(slow)
+    page.wait_for_selector('#focus-frame:visible')
+    assert page.evaluate('video.paused && document.getElementById("focus-frame").naturalWidth === 320')
+    page.wait_for_function('''!video.seeking && video.readyState >= 2 &&
+        document.querySelector('#cue-source .cm-content').innerText.includes('after save')''')
+    assert page.is_hidden('#focus-frame')
+    assert abs(page.evaluate('video.currentTime') - old) < .01
+    assert page.get_attribute('.layer-row[data-layer=title]', 'aria-pressed') == 'true'
+    assert not errors, errors
+    print('PASS source links, early current frame, restore playhead and selection')
 
 
 if __name__ == '__main__':

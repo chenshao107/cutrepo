@@ -24,10 +24,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def local(self):
-        port = self.server.server_port
-        host = self.headers.get('Host')
-        return host in (f'localhost:{port}', f'127.0.0.1:{port}') and self.headers.get(
-            'Origin', 'http://' + host) == 'http://' + host
+        # SSH may map a different local port. Still require a loopback Host
+        # and an exact Origin match including the browser-facing port.
+        host = self.headers.get('Host', '')
+        match = re.fullmatch(r'(?:localhost|127[.]0[.]0[.]1|\[::1\]):([0-9]{1,5})', host)
+        if not match or not 0 < int(match[1]) <= 65535:
+            return False
+        return self.headers.get('Origin', 'http://' + host) == 'http://' + host
 
     def reply(self, data, mime='application/json', code=200):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
@@ -78,10 +81,21 @@ class Handler(BaseHTTPRequestHandler):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((WEB / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         status = self.session.status
+        if self.path.endswith('.focus.jpg'):
+            with self.session.lock:
+                focus = status.get('focus')
+                if focus and self.path == '/' + focus['version'] + '.focus.jpg':
+                    path = self.session.store.cache / self.path[1:]
+                    if path.is_file():
+                        return self.reply(path.read_bytes(), 'image/jpeg')
+            return self.send_error(404)
         if self.path == '/status':
             with self.session.lock:
                 data = dict(status, notes=self.session.read_notes())
                 data.pop('plate', None)
+                focus = data.get('focus')
+                if focus and not (self.session.store.cache / (focus['version'] + '.focus.jpg')).is_file():
+                    data.pop('focus')
                 if 'meta' in status:
                     try:
                         state = self.session.store.read()
@@ -247,6 +261,7 @@ class Handler(BaseHTTPRequestHandler):
                         record.update(id=str(time.time_ns()), text=text)
                         self.session.save('notes', self.session.read_notes() + [record])
                     else:
+                        self.session.playhead = t
                         self.session.save('state', record)
         except scene.Conflict:
             return self.send_error(409)

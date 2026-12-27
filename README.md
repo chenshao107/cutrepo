@@ -47,6 +47,21 @@ cutrepo render output/final.mp4
 - 关闭页面后工程仍可继续构建。在首页点「关闭工程」或执行 `cutrepo close 路径` 释放该工程的进程。移除记录只影响最近列表。执行 `cutrepo stop` 会关闭整个服务。
 - 从其他目录导出用 `cutrepo render --project ~/Videos/第一部作品 ./out.mp4`。相对输出路径按调用命令的目录解析。命令行导出无需启动 Web 服务。
 
+### 从画面跳到 VS Code
+
+在 VS Code 的 Linux、WSL 或 Remote SSH 集成终端中，从当前单文件夹工作区根目录打开工程。预览页可以放在 VS Code 集成浏览器或外部浏览器。
+
+```bash
+cutrepo open ./my-video --workspace "$PWD"
+```
+
+- 暂停后选中对象，点击属性栏的「内容」「定义」或「动画」链接。Ctrl 点击画面对象直接打开第一个来源。普通点击继续用于选择和拖动。
+- 「覆盖」表示当前实例的生效值写在 `scene.json`，改「原文」只会改变默认值。要恢复继承，在网页还原当前文字并保存图层。源码链接指向已保存的内容，浏览器里的草稿请先保存或撤销。
+- 通过 `Project.open(path).sources("dialogue", text="agree")` 可读取同样的位置。文字按项目内已加载 Python 模块中唯一匹配的字符串字面量定位。重复、拼接或动态生成的文字可能只能定位到注册图层的代码。动画定位到函数或可调用对象的方法。
+- `--workspace` 指定 VS Code 实际打开的文件夹，须包含工程。省略时，如果当前目录包含工程且不是用户主目录或文件系统根目录，使用当前目录，否则使用工程目录。直接从网页加载且从未绑定的工程使用工程目录。CutRepo 把文件夹和文件行号一同交给 `code`。找不到匹配窗口时 VS Code 可能新开窗口，CLI 无法锁定具体分栏或同目录的多个窗口。多根工作区尚未适配。
+- 重连后可在目标终端重新执行同一条 `cutrepo open`，无需重启渲染服务。CLI 和服务应使用相同的 `XDG_DATA_HOME`。工作区和连接信息按服务端口、工程分别保存在本机数据目录的 `cutrepo/editor/` 下。
+- Remote SSH 下让素材和 Python 依赖留在远程 Linux。用 VS Code 的「端口」视图转发远程 8787，访问本机实际分配的回环端口并保留 URL 中的工程路径。服务只监听远程回环地址，无需向公网开放。SSH 转发与显卡加速各自独立，当前默认编码器仍为 CPU 上的 libx264。
+
 ### 引擎和作品的边界
 
 引擎和编辑器位于 `src/cutrepo/`。一个作品只需要提供 `main.py` 中的 `build()`。通过 `from cutrepo import Project, ui` 使用 API。在同一个 Python 进程中可分别调用 `Project.open(path)` 打开多个作品。工程检查、预览构建和试调在独立的 Python 子进程里执行，脚本的相对路径以对应工程目录为基准。当前共用启动服务的 Python 环境。
@@ -334,6 +349,6 @@ cutrepo render output/frame.png --frame 4.1
 
 当前选区写入 .review/state.json，明确保存的多条意见写入 .review/notes.json。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，整段编码 H.264/AAC 预览，最高 540p。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
+服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
 运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py` 和 `python3 tests/test_switch.py`，可用 CHROMIUM 指定浏览器路径。两组测试使用临时工程，分别监听 18787 和 18789。

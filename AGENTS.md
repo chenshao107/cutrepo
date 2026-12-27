@@ -3,6 +3,8 @@
 - 引擎代码在 `src/cutrepo/`，示例工程在 `examples/moon/`。创作工程可以位于任意目录。先用 `cutrepo list` 核对目标工程，所有素材、反馈和脚本路径都相对于该工程。开发引擎时从仓库根目录执行 `.venv/bin/python -m unittest discover`。
 - 用 `cutrepo open 路径` 复用统一服务。新作品用 `cutrepo init 路径` 创建。可从工程目录运行以下命令，也可通过 `Project.open(path)` 或 `cutrepo render --project 路径` 指定工程。只运行可信的工程。
 
+- 使用 VS Code 时从集成终端运行 `cutrepo open 工程目录 --workspace 工作区根目录`。通过 `Project.open(path).sources(id, text=句子ID)` 区分实际覆盖与脚本默认值。测试跳转用隔离接收器，避免用文件名和 `--reuse-window` 抢占用户其他窗口。
+
 ## 在工程中剪辑
 
 - 先读 main.py。它是剪辑源代码，build() 返回 MoviePy Clip。可以自由拆模块、写特效和调用其他工具，不要求把逻辑翻译成轨道 JSON。

@@ -36,6 +36,7 @@ class Session:
         self.worker = Worker(root)
         self.status = dict(busy=True, error=None)
         self.job = None
+        self.playhead = None
         self.lock = Lock()
         self.closed = Event()
         self.thread = Thread(target=self.watch, daemon=True)
@@ -79,8 +80,12 @@ class Session:
                 with self.lock:
                     if self.closed.is_set():
                         return
+                    focus = []
+                    if self.playhead is not None and status.get('version'):
+                        status['focus'] = dict(version=version, time=self.playhead)
+                        focus = ['--focus', str(self.playhead)]
                     job = self.job = subprocess.Popen(
-                        [sys.executable, '-B', '-m', 'cutrepo.render', str(target), '--preview', '--interactive'],
+                        [sys.executable, '-B', '-m', 'cutrepo.render', str(target), '--preview', '--interactive', *focus],
                         cwd=self.store.root, start_new_session=True, stdout=subprocess.DEVNULL,
                         stderr=subprocess.PIPE, text=True)
                 _, errors = job.communicate()
@@ -109,6 +114,11 @@ class Session:
             except Exception as exc:
                 with self.lock:
                     status.update(busy=False, error=str(exc))
+            finally:
+                with self.lock:
+                    status.pop('focus', None)
+                    target.with_suffix('.focus.jpg').unlink(missing_ok=True)
+                    target.with_suffix('.focus.tmp').unlink(missing_ok=True)
 
     def read_notes(self):
         path = self.store.cache / 'notes.json'

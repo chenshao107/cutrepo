@@ -1,7 +1,8 @@
 #stage {
   position: relative;
 }
-#still {
+#focus-frame:not([hidden]) ~ #overlay { visibility: hidden; }
+#focus-frame, #still {
   position: absolute;
   inset: 0;
   width: 100%;

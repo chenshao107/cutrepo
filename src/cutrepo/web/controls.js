@@ -381,6 +381,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     }
   };
   return {
+    hasDraft: () => dirty && !saving,
     load,
     filter,
     selected: () => selected,

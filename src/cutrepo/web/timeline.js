@@ -206,6 +206,7 @@ function setupTimeline({ video, current, select, controls, layers }) {
     }
   };
   return {
+    hasDraft: () => (dirty() || pending) && !saving,
     load(meta, rev) {
       const resetSelection = saving;
       source = meta.timeline;

@@ -82,3 +82,16 @@ class EditorTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     editor.bind(root, 8888, root/'child')
                 self.assertEqual(run.call_count, 1)
+
+
+class ForwardingTest(unittest.TestCase):
+    def test_authority(self):
+        from types import SimpleNamespace
+        from cutrepo.server import Handler
+        for host in ('localhost:4888', '127.0.0.1:55555', '[::1]:4444'):
+            client = SimpleNamespace(headers={'Host':host,'Origin':'http://'+host})
+            self.assertTrue(Handler.local(client))
+            client.headers['Origin'] = 'http://localhost:8080'
+            self.assertFalse(Handler.local(client))
+        for host in ('localhost.example:5555', 'localhost:65536', 'example.com:8787', 'localhost:0'):
+            self.assertFalse(Handler.local(SimpleNamespace(headers={'Host':host})))

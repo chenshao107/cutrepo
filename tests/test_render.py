@@ -15,6 +15,12 @@ from cutrepo import ui
 
 
 class RenderTest(unittest.TestCase):
+    def test_preview_of_integer_color_clip(self):
+        from moviepy import ColorClip
+        from cutrepo.render import preview_image
+        with ColorClip((64, 32), color=(21, 35, 76), duration=1) as clip:
+            self.assertEqual(preview_image(clip, 0).getpixel((0, 0)), (21, 35, 76))
+
     def test_validation(self):
         spec = dict(kind='slider', id='power', min=0, max=100)
         for value in (-1, 101, True, float('nan'), '5'):

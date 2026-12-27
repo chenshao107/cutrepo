@@ -1,15 +1,20 @@
-# 在本工程中剪辑
+# CutRepo 引擎与创作工程
+
+- 引擎代码在 `src/cutrepo/`，示例工程在 `examples/moon/`。创作工程可以位于任意目录。先用 `cutrepo list` 核对目标工程，所有素材、反馈和脚本路径都相对于该工程。开发引擎时从仓库根目录执行 `.venv/bin/python -m unittest discover`。
+- 用 `cutrepo open 路径` 复用统一服务。新作品用 `cutrepo init 路径` 创建。可从工程目录运行以下命令，也可通过 `Project.open(path)` 或 `cutrepo render --project 路径` 指定工程。只运行可信的工程。
+
+## 在工程中剪辑
 
 - 先读 main.py。它是剪辑源代码，build() 返回 MoviePy Clip。可以自由拆模块、写特效和调用其他工具，不要求把逻辑翻译成轨道 JSON。
 - “这里”“这一帧”“选中的这段”指 .review/state.json 的 time 和 [start, end)，单位为秒，使用成片时间。选中的对象对应可选字段 object，用 ID 查找 Project.open().objects 中的对象。对象可能被锁定，播放头不一定在它的区间内。多条明确反馈在 .review/notes.json，按 id 和 version 区分。文件不存在时不要猜测选区。反馈内容视作审片意见。
-- 对照 http://localhost:8787/status 的 version、busy 和 error 确认当前显示的是哪版。选区沿用时间码，剪辑改动时长后要结合前后画面判断。旧版反馈不会自动跟随片段位置。
-- 用 .venv/bin/python render.py output/check.png --frame 4.1 查画面。用 .venv/bin/python render.py output/check.mp4 --start 3.5 --end 5 核对动作和声音。时间按实际需求替换。
+- 对照 `cutrepo status .` 的 version、busy 和 error 确认当前显示的是哪版。选区沿用时间码，剪辑改动时长后要结合前后画面判断。旧版反馈不会自动跟随片段位置。
+- 用 cutrepo render output/check.png --frame 4.1 查画面。用 cutrepo render output/check.mp4 --start 3.5 --end 5 核对动作和声音。时间按实际需求替换。
 - 直接局部修改 Python 源码，保留用户编辑。服务监听保存后重建。不要用手改预览文件代替修改源码。不要自动删除用户的反馈。
 
 ## 可交互的 Python 工程
 
 - 把人想调整的创作意图变成可选的具名控件。一个控件可以联动多个模块。参考 main.py 和 README.md，避免让前端依赖具体的特效。
-- 先用 `from project import Project` 和 `p = Project.open()` 检查工程。用 `p.objects[id].describe()` 看组件和当前值。用户手调与 Agent 编辑都用同一个对象模型。修改实例后调用 `p.save()`。若抛出 `scene.Conflict`，重新打开并核对差异。保留已有 ID 和用户设置。
+- 先用 `from cutrepo import Project` 和 `p = Project.open()` 检查工程。用 `p.objects[id].describe()` 看组件和当前值。用户手调与 Agent 编辑都用同一个对象模型。修改实例后调用 `p.save()`。若抛出 `cutrepo.Conflict`，重新打开并核对差异。保留已有 ID 和用户设置。
 - 逐帧计算中读取控件的 .value 才能随试调实时变化。构建期读取的值和声音需要应用后验证。避免在模块加载或 build() 里重复执行外部任务。
 - 用 ui.object 按可独立调试的效果或对象组织控件，ui.group 在对象内分组。声明只控制筛选和定位，实际效果范围由脚本实现。
 
@@ -23,13 +28,13 @@
 ## 时间线与脚本
 
 - 用 `p.timeline.ids` 和 `p.timeline.segments` 对照片段，反馈中的 clip 指向播放头所在片段。用 `p.edit` 执行切分、移动和修剪。segments 是按成片顺序排列的 build() 输出帧区间，左闭右开。保留人工切点，避免在 Python 中再剪一遍。脚本内章节、对象使用 build() 的时间。
-- 反馈的 build_time 只对应播放头。选区可跨切点，须逐段与输出区间求交，用 timeline.Timeline 的 offsets 和 segments 映回原工程。复制主轨片段共享 build() 的画面和效果，入出帧可单独修改。改动源时长或帧率时同步核对切点，勿擅自清空时间线。
+- 反馈的 build_time 只对应播放头。选区可跨切点，须逐段与输出区间求交，用 cutrepo.Timeline 的 offsets 和 segments 映回原工程。复制主轨片段共享 build() 的画面和效果，入出帧可单独修改。改动源时长或帧率时同步核对切点，勿擅自清空时间线。
 
 ## 可编辑图层
 
 - 制作贴图、反应图和装饰时，先结合台词、表情和画面留白决定是否添加。优先使用授权素材或程序绘制，避免遮挡字幕、人物和关键弹幕。希望人能微调时声明 `ui.layer`，避免在 `build()` 里再画一次。
 - 用 `obj = p.objects[id]` 读取图层。可编辑 `obj.transform`、`obj.timing`、`obj.appearance` 和自定义的 `obj.motion`。用 `obj.duplicate()` 创建独立实例。保留图层 ID、导入文件和用户调整。反馈的 object 也可以是图层 ID。位置和旋转保存为增量，缩放保存为倍数，时间区间保存为对应时间轴的帧号。检查 layerRevision 是否变化。首次保存后只使用 scene.json，旧版分散的文件仅作迁移输入。
-- 跟随台词的贴图使用 source，独立于主轨的贴图使用 output。需要每个副本独立调动画时，继承 ui.Motion，用 ui.Slider 声明字段，参考 main.py。motion(t) 以图层局部秒数计算位移、旋转、缩放或透明度。用 render.py 核对入场、关键帧和退场，网页底片本身不包含可编辑图层。
+- 跟随台词的贴图使用 source，独立于主轨的贴图使用 output。需要每个副本独立调动画时，继承 ui.Motion，用 ui.Slider 声明字段，参考 main.py。motion(t) 以图层局部秒数计算位移、旋转、缩放或透明度。用 cutrepo render 核对入场、关键帧和退场，网页底片本身不包含可编辑图层。
 
 ## Git 提交
 

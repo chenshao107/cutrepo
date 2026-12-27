@@ -8,15 +8,44 @@ CutRepo 是一个独立运行的 Python 视频创作环境。人和 Coding Agent
 
 目前只面向 Linux（含 WSL2）。优先优化本地预览和反馈。远程 GPU 渲染仍在规划中。
 
-## 本地启动
+## 安装与启动
 
-已配好的 WSL 工作区可直接运行 `./start.sh`，浏览器访问 http://localhost:8787 。首次克隆后，在项目根目录运行以下命令。
+首次在引擎仓库根目录安装，使用 Python 3.10 以上版本。
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+source .venv/bin/activate
+python -m pip install -e .
 ./start.sh
 ```
+
+打开 [本地工程列表](http://localhost:8787/)，选择「月球迫降」。启动脚本把 `examples/moon` 登记到最近工程。其他目录可以从网页输入 Linux 绝对路径或 `~/` 路径。点击工程卡片进入编辑器，点左上角「工程列表」切换。各工程有独立 URL，可以在多个标签页同时工作。
+
+**只打开受信任的工程。** 打开工程会用本机账户权限运行 Python 代码。进程隔离用于分离模块和运行状态，不能限制脚本访问文件或网络。服务只监听本机回环地址。
+
+### 在任何目录创作
+
+激活安装 CutRepo 的虚拟环境后，可以直接使用下列命令。
+
+```bash
+cutrepo init ~/Videos/第一部作品
+cd ~/Videos/第一部作品
+cutrepo open .
+cutrepo status .
+cutrepo render output/final.mp4
+```
+
+- `init` 在空目录或新目录生成最小 `main.py`，已有文件会保留。直接打开已有工程时可跳过这一步。
+- `open` 会复用本机服务，按需在后台启动并打印工程地址。加 `--browser` 可尝试唤起浏览器。前台运行用 `cutrepo serve`，服务命令支持 `--port` 或环境变量 `CUTREPO_PORT`，默认 8787。
+- `cutrepo list` 列出最近工程和运行状态，`cutrepo status 路径` 查看指定工程的预览、反馈和错误。
+- 关闭页面后工程仍可继续构建。在首页点「关闭工程」或执行 `cutrepo close 路径` 释放该工程的进程。移除记录只影响最近列表。执行 `cutrepo stop` 会关闭整个服务。
+- 从其他目录导出用 `cutrepo render --project ~/Videos/第一部作品 ./out.mp4`。相对输出路径按调用命令的目录解析。命令行导出无需启动 Web 服务。
+
+### 引擎和作品的边界
+
+引擎和编辑器位于 `src/cutrepo/`。一个作品只需要提供 `main.py` 中的 `build()`。通过 `from cutrepo import Project, ui` 使用 API。在同一个 Python 进程中可分别调用 `Project.open(path)` 打开多个作品。工程检查、预览构建和试调在独立的 Python 子进程里执行，脚本的相对路径以对应工程目录为基准。当前共用启动服务的 Python 环境。
+
+每个工程自己保存 `scene.json`、素材和 `.review/`。最近路径写在 `~/.local/share/cutrepo/recent.json`，设置 `XDG_DATA_HOME` 可更换数据目录。服务重启后按需加载工程。工程移动后，从新路径重新打开，再移除旧记录。旧版脚本将 `import ui` 改为 `from cutrepo import ui`，将 `Project` 和 `Timeline` 从 `cutrepo` 导入。旧工程目录里的引擎副本可以在确认迁移成功后归档。
 
 ## 给 Agent 指定语音识别和时间对齐偏好
 
@@ -53,7 +82,7 @@ export SILICONFLOW_KEY
 ## 用 Python 声明控件
 
 ```python
-import ui
+from cutrepo import ui
 
 with ui.object(id="intro", name="开场画面", start=0, end=5, at=2.0):
     with ui.group("曝光"):
@@ -70,7 +99,7 @@ def brighten(get_frame, t):
 
 对象的 `[start, end)` 按成片秒数筛选，默认覆盖全片。对象只组织界面，效果生效时间由 Python 自己控制。对象 ID 和控件 ID 各自全局唯一。
 
-在模块加载或构建时声明一次，每个控件使用唯一 ID。`at` 是可选的成片定位秒数。可用控件为 `slider`、`number`、`color`、`toggle` 和 `select`，完整示例见 [main.py](main.py)。
+在模块加载或构建时声明一次，每个控件使用唯一 ID。`at` 是可选的成片定位秒数。可用控件为 `slider`、`number`、`color`、`toggle` 和 `select`，完整示例见 [示例脚本](examples/moon/main.py)。
 
 - 在逐帧函数中读取 `.value` 可以立即看到画面变化。常驻进程复用已构建的工程，拖动时浏览器优先请求最新参数下的当前帧。
 - 构建阶段读取的值（如音量、片段顺序）需应用后重建才生效。音频不做单帧试听。应用参数或保存源码会重新编码整段预览。
@@ -101,10 +130,10 @@ def brighten(get_frame, t):
 
 打开《月球迫降》，选中「奖励星光」，点「复制图层」。把副本拖到另一侧，调整「跳动强度」，保存图层。复制会立即创建新实例。两个实例共用素材和 Python 定义，各自保存属性。删除原件后，副本依旧能运行，需在脚本里保留它引用的图层定义。
 
-在工程根目录用 `.venv/bin/python` 运行以下代码。先列出对象，确认副本 ID。项目中有多个副本时，请用选段引用提供的 ID 指定目标。
+在示例工程目录 `examples/moon` 用安装了 CutRepo 的 Python 运行以下代码。先列出对象，确认副本 ID。项目中有多个副本时，请用选段引用提供的 ID 指定目标。
 
 ```python
-from project import Project
+from cutrepo import Project
 
 p = Project.open()
 for obj in p.objects.values():
@@ -137,7 +166,7 @@ p.save()
 
 ```python
 import math
-import ui
+from cutrepo import ui
 
 class Pulse(ui.Motion):
     strength = ui.Slider("跳动强度", default=10, min=0, max=50)
@@ -156,21 +185,21 @@ ui.layer("bonus", "额外奖励", "assets/score.png",
 - `ui.Motion` 的滑块只在选中该实例时显示。调整时由本机 Python 进程重新采样，浏览器继续使用原视频。也可直接传入普通函数。
 - `motion(t)` 的 t 是距该图层入点的秒数。可返回 `dx`、`dy`、`rotation` 增量和 `scale`、`opacity` 倍数。函数应当确定且轻量，按脚本声明的时长逐帧采样，向后拉长超出采样范围时保持最后的姿态。浏览器使用这些样本，Python 导出时按同一函数计算。
 - 网页保存相对脚本的位移、旋转增量和缩放倍数，其余改动按绝对值保存。保留 ID 即可在重写脚本时延续手调结果。用「恢复脚本默认值」并保存可清除该对象的调整。
-- 网页中的视频底片和图片分开渲染。直接拷贝 `.review/` 下的 MP4 会缺少叠加层。使用下面的 `render.py` 命令导出成片或抽帧。浏览器缩放与正式导出的抗锯齿可能有细微差异。
+- 网页中的视频底片和图片分开渲染。直接拷贝 `.review/` 下的 MP4 会缺少叠加层。使用下面的 `cutrepo render` 命令导出成片或抽帧。浏览器缩放与正式导出的抗锯齿可能有细微差异。
 
 交互参考了 [Kdenlive 的监视器操作](https://docs.kdenlive.org/en/user_interface/monitors.html)、[时间线编辑](https://docs.kdenlive.org/en/cutting_and_assembling/editing.html)和 [OpenShot 的片段变换](https://www.openshot.org/static/files/user-guide/clips.html)。这些文档用于选择常见操作，未引入第三方编辑器代码。
 
 ## 脚本与数据
 
 ```bash
-.venv/bin/python render.py output/final.mp4
-.venv/bin/python render.py output/preview.mp4 --preview
-.venv/bin/python render.py output/cut.mp4 --start 3.5 --end 5
-.venv/bin/python render.py output/frame.png --frame 4.1
+cutrepo render output/final.mp4
+cutrepo render output/preview.mp4 --preview
+cutrepo render output/cut.mp4 --start 3.5 --end 5
+cutrepo render output/frame.png --frame 4.1
 ```
 
-当前选区写入 .review/state.json，明确保存的多条意见写入 .review/notes.json。单位为秒，起点包含、终点不包含。该目录不提交 Git。单用户单页面使用，多页面会覆盖同一份当前选区。最后两个预览版本保留在本机。
+当前选区写入 .review/state.json，明确保存的多条意见写入 .review/notes.json。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，整段编码 H.264/AAC 预览，最高 540p。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 render.py 抽帧。
+服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，整段编码 H.264/AAC 预览，最高 540p。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
-运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 test_review.py`，可用 CHROMIUM 指定浏览器路径。测试使用示例副本和端口 18787。
+运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py` 和 `python3 tests/test_switch.py`，可用 CHROMIUM 指定浏览器路径。两组测试使用临时工程，分别监听 18787 和 18789。

@@ -429,6 +429,7 @@
                 <button id="next-text">下一句</button>
               </div>
               <textarea id="cue-text" maxlength="4096" rows="3" spellcheck="false" placeholder="此处无文字"></textarea>
+              <div id="cue-source" hidden></div>
               <div class="row layer-bar">
                 <small id="text-hint"></small>
                 <button id="reset-text" class="right">还原本句</button>
@@ -517,6 +518,7 @@
       <div id="notes"></div>
     </aside>
   </main>
+  <script src="./editor.js"></script>
   <script src="./layers.js"></script>
   <script src="./timeline.js"></script>
   <script src="./controls.js"></script>
@@ -747,6 +749,7 @@
       }
     };
     document.onkeydown = (e) => {
+      if (e.target.closest(".source-editor")) return;
       if (layers.key(e)) return;
       if (
         e.target.matches("textarea,input,select") ||

@@ -458,3 +458,52 @@ header > :not(#title) {
     padding-inline: 10px;
   }
 }
+
+/* Both script controls and timed layers use the same offline editor. */
+.source-editor {
+  border: 1px solid #383a44;
+  border-radius: 7px;
+  overflow: hidden;
+  margin: 8px 0;
+  color: #edf1fc;
+  background: #101114;
+  min-width: 0;
+}
+.source-editor:focus-within { border-color: var(--mint); }
+.source-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #202329;
+  border-bottom: 1px solid var(--line);
+}
+.source-bar span {
+  margin-right: auto;
+  color: var(--mint);
+  font: 12px monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.source-bar button { padding: 3px 8px; font-size: 12px; }
+.source-editor .cm-editor { font-size: 13px; }
+.source-editor .cm-editor.cm-focused { outline: none; }
+.source-editor .cm-editor .cm-scroller {
+  font: 13px/1.55 "Cascadia Code", Consolas, monospace;
+  min-height: 140px;
+  max-height: clamp(210px, 31vh, 390px);
+  overflow: auto;
+}
+.source-editor.expanded .cm-editor .cm-scroller {
+  min-height: 36vh;
+  max-height: 52vh;
+}
+.source-editor .cm-editor .cm-panel.cm-search { padding: 6px 22px 6px 6px; }
+.source-editor .cm-search .cm-textfield { width: min(100%, 180px); }
+.source-editor .cm-search button { font-size: 12px; }
+.source-editor .cm-search label { display: inline-flex; align-items: center; }
+@media (min-width: 1150px) {
+  main:has(#hierarchy:not([hidden])):has(aside .source-editor.expanded:not([hidden]):not([hidden] *)) {
+    grid-template-columns: 200px minmax(0, 1fr) min(44vw, 690px);
+  }
+}

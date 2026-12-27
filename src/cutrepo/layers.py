@@ -107,7 +107,7 @@ class ImageSequence:
                 if line.key in self.texts:
                     raise ValueError(f"重复文字 ID {line.key}")
                 self.texts[line.key] = line.default
-                fields[str(i)] = dict(key=line.key, hint=line.hint)
+                fields[str(i)] = dict(key=line.key, hint=line.hint, language=line.language)
         cues = [round(t * fps) for t in times]
         if cues[0] != 0 or cues[-1] >= duration or len(set(cues)) != len(cues):
             raise ValueError("图像序列须从第 0 帧开始，换图帧不能重复或超出图层")

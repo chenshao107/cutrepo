@@ -15,9 +15,11 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     pending = false,
     url;
   const fields = new Map();
+  const editors = [];
+  let sourcePending = false, sourceTimer, editRevision = 0;
 
   function buttons() {
-    el("apply").disabled = !dirty || saving || busy;
+    el("apply").disabled = !dirty || saving || busy || sourcePending;
     el("discard").disabled = !dirty || saving;
     el("defaults").disabled = saving;
     panel.inert = saving;
@@ -33,6 +35,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
 
   function clearFrame() {
     generation++;
+    clearTimeout(sourceTimer);
     pending = false;
     still.hidden = badge.hidden = true;
     if (url) URL.revokeObjectURL(url);
@@ -51,6 +54,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
       while (pending) {
         pending = false;
         const seq = generation;
+        const revision = editRevision;
         try {
           const res = await fetch("./frame", {
             method: "POST",
@@ -63,6 +67,10 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
           }
           const blob = await res.blob();
           if (generation !== seq) continue;
+          if (revision === editRevision && sourcePending) {
+            sourcePending = false;
+            buttons();
+          }
           const old = url;
           url = URL.createObjectURL(blob);
           still.src = url;
@@ -70,7 +78,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
           if (old) URL.revokeObjectURL(old);
           message("当前帧已更新。应用后保存所有改动并重新生成带声音的预览。");
         } catch (err) {
-          if (generation === seq && !pending) {
+          if (generation === seq && revision === editRevision && !pending) {
             clearFrame();
             message(err.message);
           }
@@ -81,14 +89,18 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     }
   }
 
-  function preview() {
+  function preview(source = false) {
     video.pause();
+    editRevision++;
     dirty = specs.some((s) => values[s.id] !== s.value);
+    clearTimeout(sourceTimer);
+    sourcePending = specs.some((s) => s.kind === "source" && values[s.id] !== s.value);
     changed();
     buttons();
     if (dirty) {
       if (still.hidden) message("正在试调当前帧…");
-      paint();
+      if (source) sourceTimer = setTimeout(paint, 150);
+      else paint();
     } else {
       clearFrame();
       message("已恢复已保存的画面。");
@@ -96,6 +108,22 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
   }
 
   function field(spec, parent) {
+    if (spec.kind === "source") {
+      const label = document.createElement("h3");
+      label.textContent = spec.label;
+      const host = document.createElement("div");
+      host.dataset.key = spec.id;
+      parent.append(label, host);
+      const editor = window.createSourceEditor(host, (key, value) => {
+        values[key] = value;
+        preview(true);
+      }, () => video.pause());
+      editors.push(editor);
+      const sync = () => editor.set(spec.id, spec.language, values[spec.id], spec.label);
+      fields.set(spec.id, sync);
+      sync();
+      return;
+    }
     const row = document.createElement("label");
     row.className = "field";
     const name = document.createElement("span");
@@ -292,6 +320,8 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     clearFrame();
     duration = length;
     specs = list;
+    for (const editor of editors.splice(0)) editor.destroy();
+    sourcePending = false;
     saving = dirty = false;
     el("tools").hidden = el("hierarchy").hidden = !list.length && !hasLayers;
     values = Object.fromEntries(list.map((s) => [s.id, s.value]));

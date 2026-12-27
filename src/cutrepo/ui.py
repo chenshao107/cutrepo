@@ -35,6 +35,8 @@ def bind(parameters):
 
 def validate(spec, value):
     kind = spec['kind']
+    if kind == 'source':
+        return validate_text(value, spec['language'])
     if kind in ('slider', 'number'):
         valid = (type(value) in (int, float) and math.isfinite(value)
                  and spec['min'] <= value <= spec['max'])
@@ -140,7 +142,19 @@ def select(key, label, options, default):
 layers = []
 
 
-def validate_text(value):
+def source(key, label, default, *, language='text'):
+    """Expose editable source data. Project code interprets the value at render time."""
+    return Control('source', key, label, default, language=language)
+
+
+def validate_text(value, language=None):
+    if language is not None:
+        if not isinstance(language, str) or not re.fullmatch('[a-zA-Z0-9_+.-]{1,32}', language):
+            raise ValueError('请指定源码语言，如 html、css 或 json')
+        if (not isinstance(value, str) or len(value) > 65536
+                or re.search(r'[\x00\r\ud800-\udfff]', value)):
+            raise ValueError('源码最多 65536 字，换行请用 LF')
+        return value
     if (not isinstance(value, str) or len(value) > 4096
             or re.search(r'[\x00\r\n\ud800-\udfff]', value)):
         raise ValueError('文字须为 4096 字以内的单行文本')
@@ -154,12 +168,13 @@ class Text:
     default: str
     render: Callable
     hint: str = ''
+    language: str | None = None
 
     def __post_init__(self):
         if (not isinstance(self.key, str) or not self.key.strip()
                 or not callable(self.render) or not isinstance(self.hint, str)):
             raise ValueError('请提供文字 ID 和绘制函数')
-        validate_text(self.default)
+        validate_text(self.default, self.language)
 
 
 def layer(id, name, source, **properties):
@@ -195,7 +210,7 @@ def html(id, name, source, *, size, padding=0, **properties):
             cues[t] = render('')
         elif isinstance(entry, tuple) and len(entry) == 2:
             key, markup = entry
-            cues[t] = Text(key, markup, render)
+            cues[t] = Text(key, markup, render, language='html')
         else:
             raise ValueError('每个时间点应提供 (句子 ID, HTML 原文) 或 None')
     if not any(isinstance(cue, Text) for cue in cues.values()):

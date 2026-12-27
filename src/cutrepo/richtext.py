@@ -80,7 +80,7 @@ def _render(size, markup, css, padding):
 
 def html_text(markup, *, size, css='', padding=0):
     """Draw inline HTML with a project stylesheet targeting .caption and its children."""
-    validate_text(markup)
+    validate_text(markup, 'html')
     width, height = size
     if not 0 <= padding < min(width, height) / 2:
         raise ValueError('文字留白应小于画布短边的一半')

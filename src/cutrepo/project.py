@@ -176,8 +176,8 @@ class Project:
         if 'texts' in style:
             if style['texts'].keys() != item['defaults'].get('texts', {}).keys() or not style['texts']:
                 raise ValueError('文字 ID 与脚本不匹配')
-            for value in style['texts'].values():
-                ui.validate_text(value)
+            for field in item['media']['fields'].values():
+                ui.validate_text(style['texts'][field['key']], field.get('language'))
         media = item.get('media')
         if media:
             if not media['first'] <= style['in_point'] <= media['stop'] - (style['end']-style['start']):

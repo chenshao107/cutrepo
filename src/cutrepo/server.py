@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/':
             return self.reply((WEB/'index.html').read_bytes(), 'text/html; charset=utf-8')
-        if self.path in ('/controls.js', '/controls.css', '/timeline.js', '/layers.js', '/layers.css'):
+        if self.path in ('/controls.js', '/controls.css', '/timeline.js', '/layers.js', '/layers.css', '/editor.js'):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((WEB / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         status = self.session.status
@@ -170,7 +170,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get('Content-Length', 0))
             limit = {'/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576,
-                     '/text': 65536, '/stickers': 12*1024**2}.get(self.path, 16384)
+                     '/text': 1048576, '/frame': 1048576, '/parameters': 1048576,
+                     '/stickers': 12*1024**2}.get(self.path, 16384)
             if not 0 < length <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
@@ -183,9 +184,13 @@ class Handler(BaseHTTPRequestHandler):
                     cue = data['cue']
                     if type(cue) is not int:
                         raise ValueError('无效文字索引')
-                    key = info['media']['fields'][str(cue)]['key']
-                    line = ui.validate_text(data['text'])
-                image = self.session.worker.request(data['version'], 'text', [info['index'], cue], {key: line})
+                    field = info['media']['fields'][str(cue)]
+                    line = ui.validate_text(data['text'], field.get('language'))
+                try:
+                    image = self.session.worker.request(data['version'], 'text', [info['index'], cue],
+                                                        {field['key']: line})
+                except ValueError as exc:
+                    return self.reply({'error': str(exc).strip().splitlines()[-1]}, code=422)
                 return self.reply(image, 'image/png')
             if self.path == '/motion':
                 with self.session.lock:

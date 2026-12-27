@@ -1,0 +1,160 @@
+"""Run as a script for the optional offline CodeMirror browser round trip."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+import unittest
+from unittest.mock import patch
+from urllib.request import urlopen
+
+from cutrepo import Project, ui
+
+
+class SourceTest(unittest.TestCase):
+    def test_languages_are_metadata_and_source_is_multiline_data(self):
+        with patch.object(ui, '_controls', {}), patch.object(ui, '_values', {}):
+            for lang in ('json', 'css', 'ffmpeg', 'python'):
+                spec = ui.source(lang, '源码', 'a\nb', language=lang).spec
+                self.assertEqual(spec['language'], lang)
+                self.assertEqual(ui.validate(spec, 'x\ny'), 'x\ny')
+                for invalid in (42, 'a\0b', 'x'*65537):
+                    with self.assertRaises(ValueError):
+                        ui.validate(spec, invalid)
+            with self.assertRaises(ValueError):
+                ui.source('bad', '源码', '', language='')
+
+    def test_object_parameter_roundtrip(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root/'main.py').write_text(DEMO.split('# layers')[0])
+            p = Project.open(root)
+            p.objects['canvas'].parameters.rgb = RGB
+            p.save()
+            self.assertEqual(Project.open(root).objects['canvas'].parameters.rgb, RGB)
+
+
+RGB = '[\n  32, 72, 96\n]'
+MARKUP = '<span style="color:cyan;\nfont-size:40px">OK</span>'
+DEMO = """
+import json
+import numpy as np
+from moviepy import VideoClip
+from PIL import Image
+from cutrepo import ui
+
+with ui.object('canvas', 'Canvas'):
+    rgb = ui.source('canvas.rgb', 'Background', '[18, 24, 32]', language='json')
+
+def build():
+    def frame(t):
+        return np.full((180,320,3), json.loads(rgb.value), dtype='uint8')
+    return VideoClip(frame, duration=2).with_fps(12)
+
+# layers
+ui.html('title','Title',{
+    0: ('first', '<span style="color:red;font-size:40px">ABC</span>'),
+    1: ('next', 'DEF'),
+}, size=(220,80))
+
+def draw(data):
+    return Image.new('RGBA', (20,20), tuple(json.loads(data)))
+
+ui.layer('dot','Dot',{0: ui.Text('fill', '[255,0,0]', draw, language='json')}, position=(20,20))
+"""
+
+
+def browser_check(page, root, url):
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_default_timeout(16000)
+    page.goto(url)
+    page.wait_for_function('document.querySelector("video").readyState >= 2')
+    page.click('[data-layer="title"].layer-row')
+    content = page.locator('#cue-source .cm-content')
+    assert content.locator('span').count() > 1
+    page.click('#cue-source .source-bar button:last-child')
+    page.wait_for_selector('#cue-source.expanded')
+    content.click()
+    page.keyboard.press('Control+f')
+    page.wait_for_selector('#cue-source .cm-search')
+    page.keyboard.press('Escape')
+    content.click()
+    page.keyboard.press('End')
+    page.keyboard.press('Enter')
+    page.keyboard.press('Space')
+    assert page.evaluate('video.paused')
+    page.keyboard.press('Control+z')
+    assert 'ABC' in content.inner_text()
+
+    def replace(node, value):
+        node.click()
+        page.keyboard.press('Control+a')
+        page.keyboard.insert_text(value)
+
+    replace(content, MARKUP)
+    page.wait_for_selector('#layer-save:enabled')
+    page.click('#next-text')
+    assert content.inner_text().strip() == 'DEF'
+    page.click('#prev-text')
+    assert 'cyan' in content.inner_text()
+    page.click('#layer-save')
+    page.wait_for_selector('#layer-commit', state='hidden')
+    assert json.loads((root/'scene.json').read_text())['overrides']['title']['texts']['first'] == MARKUP
+    page.click('.layer-row[data-layer="dot"]')
+    replace(content, '[')
+    page.wait_for_function("document.querySelector('#layer-message').textContent.includes('预览失败')")
+    assert page.is_disabled('#layer-save')
+    page.click('#layer-discard')
+    assert content.inner_text().strip() == '[255,0,0]'
+    page.click('[data-object="canvas"]')
+    param = page.locator('#groups .cm-content')
+    replace(param, '{')
+    page.wait_for_function("document.querySelector('#message').textContent.includes('JSONDecodeError')")
+    assert page.is_disabled('#apply')
+    replace(param, RGB)
+    page.wait_for_selector('#still:visible')
+    page.click('#apply')
+    page.wait_for_selector('#commit', state='hidden')
+    page.reload()
+    page.wait_for_function('document.querySelector("video").readyState >= 2')
+    page.click('[data-object="canvas"]')
+    assert '32, 72, 96' in param.inner_text()
+    page.click('.layer-row[data-layer="title"]')
+    assert 'cyan' in content.inner_text()
+    page.click('#reset-text')
+    assert 'red' in content.inner_text()
+    page.click('#layer-discard')
+    assert 'cyan' in content.inner_text()
+    assert not errors, errors
+    print('PASS source editing, search, recovery, preview, save and reload')
+
+
+if __name__ == '__main__':
+    from playwright.sync_api import sync_playwright
+    with TemporaryDirectory() as folder, sync_playwright() as pw:
+        root = Path(folder)
+        (root/'main.py').write_text(DEMO)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = str(sock.getsockname()[1])
+        cli = [sys.executable, '-m', 'cutrepo']
+        proc = subprocess.Popen([*cli, 'serve', '--port', port], cwd=root,
+                                env=dict(os.environ, XDG_DATA_HOME=str(root/'xdg')))
+        try:
+            for _ in range(70):
+                try:
+                    urlopen('http://127.0.0.1:'+port+'/api/projects', timeout=1).close()
+                    break
+                except OSError:
+                    time.sleep(.1)
+            url = subprocess.check_output([*cli, 'open', '--port', port, folder], text=True).strip()
+            browser = pw.chromium.launch(executable_path=os.getenv('CUTREPO_CHROMIUM'))
+            browser_check(browser.new_page(viewport=dict(width=1520,height=980)), root, url)
+            browser.close()
+        finally:
+            proc.terminate()
+            proc.wait()

@@ -185,6 +185,12 @@ function setupLayers({ video, seek, current, controls, changed }) {
     return lines;
   }
 
+  const sourceHost = $("cue-source");
+  const sourceEditor = window.createSourceEditor?.(sourceHost, ([id, key], value) => {
+    if (selection !== id || blocked || values[id].locked) return;
+    edit({ texts: { ...values[id].texts, [key]: value } });
+  }, () => video.pause());
+
   function textPanel(f) {
     const item = selected();
     const panel = $("text-panel");
@@ -192,7 +198,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (!item?.lines) return;
     const lines = item.lines, v = values[item.id];
     const i = lines.findIndex((line) => f < line.end);
-    const single = item.media.html && item.media.cues.length === 1;
+    const single = item.media.cues.length === 1;
     const current = single ? item.media.fields[0] :
       i >= 0 && lines[i].start <= f ? lines[i] : null;
     if (panel.lines === lines && panel.line === current && panel.index === i) return;
@@ -203,19 +209,24 @@ function setupLayers({ video, seek, current, controls, changed }) {
     const next = i < 0 ? null : lines[current ? i + 1 : i];
     const input = $("cue-text");
     const text = current ? v.texts[current.key] : "";
-    if (input.value !== text && !input.composing) {
+    const language = current?.language || (item.media.html ? "html" : null);
+    input.hidden = !!(current && language && sourceEditor);
+    sourceHost.hidden = !input.hidden;
+    if (input.hidden) {
+      sourceEditor.set([item.id, current.key], language, text, item.name + " 源码");
+    } else if (input.value !== text && !input.composing) {
       input.value = text;
       input.scrollTop = 0;
     }
     input.classList.toggle("html-source", item.media.html);
     input.disabled = !current;
     input.dataset.key = current?.key ?? "";
-    const label = item.media.html ? "HTML 源码" : "文字";
+    const label = language ? "源码" : "文字";
     $("cue-label").textContent = single ? label :
       current ? label + " " + (i+1) + " / " + lines.length : "当前无文字";
     $("text-hint").textContent = current?.hint ?? "";
     $("reset-text").disabled = !current || text === item.defaults.texts[current.key];
-    $("reset-text").textContent = single ? "还原源码" : "还原本句";
+    $("reset-text").textContent = language ? "还原源码" : "还原本句";
     $("prev-text").hidden = $("next-text").hidden = single;
     $("prev-text").disabled = !prev;
     $("next-text").disabled = !next;
@@ -253,8 +264,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
       edit({ texts: { ...texts, [key]: textInput.value } });
   };
   $("reset-text").onclick = () => {
-    textInput.value = selected().defaults.texts[textInput.dataset.key];
-    textInput.oninput();
+    const key = textInput.dataset.key;
+    edit({ texts: { ...values[selection].texts, [key]: selected().defaults.texts[key] } });
   };
 
   // Render only changed lines. Keep the previous image until its replacement decodes.
@@ -281,7 +292,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ version, revision, id: item.id, cue, text }),
           });
-          if (!r.ok) throw Error();
+          if (r.status === 422) throw Error((await r.json()).error);
+          if (!r.ok) throw Error("请检查源码或重新载入工程");
           const image = new Image();
           image.src = url = URL.createObjectURL(await r.blob());
           await image.decode();
@@ -290,9 +302,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
           entry.pending = false;
           paint();
           panel();
-        } catch {
+        } catch (err) {
           if (item.edits.get(cue) === entry && items.includes(item))
-            $("layer-message").textContent = "文字预览失败，请检查绘制函数或还原本句";
+            $("layer-message").textContent = item.name + " · " + key + " 预览失败，" + err.message;
         } finally {
           if (url) URL.revokeObjectURL(url);
         }
@@ -562,6 +574,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       " FPS" +
       (item.animated ? " · Python 动画" : "");
     $("layer-props").disabled = v.locked || blocked;
+    sourceHost.inert = v.locked || blocked;
     toggles($("layer-visible"), $("layer-lock"), v);
     $("layer-locate").disabled = !item.spans.length;
     $("layer-locate").textContent = item.spans.length

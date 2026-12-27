@@ -110,7 +110,11 @@ class Worker:
     def _stop(self):
         if self.process is not None:
             self.pipe.close()
-            terminate(self.process)
+            # EOF lets the renderer close its Playwright transport before exit.
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                terminate(self.process)
             self.process = None
 
     def reload(self, version, enabled):

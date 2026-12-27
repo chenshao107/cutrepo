@@ -8,6 +8,12 @@ CutRepo 是一个独立运行的 Python 视频创作环境。人和 Coding Agent
 
 目前只面向 Linux（含 WSL2）。优先优化本地预览和反馈。远程 GPU 渲染仍在规划中。
 
+## 设计原则
+
+**当一种成熟的源码格式已经足够直观、可读、可编辑时，优先让用户直接编辑源码。** 复用现成的描述语言和渲染器。用户选中对象后应能看到真正参与渲染的内容，Agent 通过 Python 读写同一份数据。
+
+画面上的位置、大小和时间区间保留直接拖拽。需要同时调整多个效果时，可以提供「冲击力」这样的语义控件。普通样式写在源码里即可。每个属性只保留一个生效值，避免表单和源码互相覆盖。
+
 ## 安装与启动
 
 首次在引擎仓库根目录安装，使用 Python 3.10 以上版本。
@@ -119,7 +125,7 @@ def brighten(get_frame, t):
 
 对象的 `[start, end)` 按成片秒数筛选，默认覆盖全片。对象只组织界面，效果生效时间由 Python 自己控制。对象 ID 和控件 ID 各自全局唯一。
 
-在模块加载或构建时声明一次，每个控件使用唯一 ID。`at` 是可选的成片定位秒数。可用控件为 `slider`、`number`、`color`、`toggle` 和 `select`，完整示例见 [示例脚本](examples/moon/main.py)。
+在模块加载或构建时声明一次，每个控件使用唯一 ID。`at` 是可选的成片定位秒数。可用控件为 `slider`、`number`、`color`、`toggle`、`select` 和 `source`，完整示例见 [示例脚本](examples/moon/main.py)。
 
 - 在逐帧函数中读取 `.value` 可以立即看到画面变化。常驻进程复用已构建的工程，拖动时浏览器优先请求最新参数下的当前帧。
 - 构建阶段读取的值（如音量、片段顺序）需应用后重建才生效。音频不做单帧试听。应用参数或保存源码会重新编码整段预览。
@@ -229,6 +235,35 @@ ui.layer("scoreboard", "计分牌", {0: card("0 : 0"), 1.5: card("0 : 1")},
 
 换图时间从图层起点算起，单位为秒，从第 0 帧开始。每幅图保持到下一次切换或图层结束。各图尺寸要一致，换算到工程帧后不能重叠。预览只为每次换图生成一张图。画面需要跟随控件实时变化时，可以传入无参函数，例如 `{0: lambda: card(str(points.value))}`。让跨越面板的字幕使用更高的 `z`，这样挪动或隐藏面板时字幕会留在原位。
 
+### 给对象添加源码编辑器
+
+在 `ui.object` 内用 `ui.source` 暴露一段源码。例如要在几个镜头间共用一组颜色，可以把以下代码放进 `main.py`，在逐帧绘制函数里调用 `palette()`。
+
+```python
+import json
+from functools import lru_cache
+from cutrepo import ui
+
+with ui.object("art", "画面配色"):
+    colors = ui.source("art.colors", "配色", language="json",
+                       default='{"ink": "#211630", "accent": "#ffdf4a"}')
+
+@lru_cache(maxsize=16)
+def parse_colors(source):
+    return json.loads(source)
+
+def palette():
+    return parse_colors(colors.value)
+```
+
+选中「画面配色」即可查看和修改。试调会调用工程代码渲染当前帧，预览失败时保留草稿供修正。点「应用全部改动」保存并重建预览。逐帧读取 `.value` 才能即时试调，只在 `build()` 里读取的值要等重建才会生效。当前帧预览无法验证其他帧或尚未执行的分支。
+
+图层也能用同一个编辑器。`ui.html` 自动启用 HTML 模式。自定义图层可写 `ui.layer("card", "卡片", {0: ui.Text("body", raw, draw, language="json")})`，`draw(raw)` 由工程提供并返回固定尺寸的 Pillow 图片。这里的修改按图层实例和句子保存，点「保存图层」提交。Agent 可通过 `p.objects["art"].parameters.colors` 和 `p.objects["card"].texts.body` 读取或赋值，再调用 `p.save()`。
+
+编辑器内置离线 CodeMirror，支持查找替换（Ctrl+F）、缩进（Tab / Shift+Tab）、撤销（Ctrl+Z）和展开。支持 HTML、CSS、JSON、XML、SVG 和 Python 语法高亮，其他语言按纯文本显示。`language` 只影响编辑方式，解析和执行由受信任的项目代码决定。源码字段支持多行、LF 换行、最多 65536 字，单次编辑请求上限为 1 MiB。普通 `ui.Text` 省略 `language` 时沿用单行输入。
+
+开发编辑器时，在 `tools/editor/` 下执行 `npm ci` 和 `npm run build`，同时提交源码、锁文件和生成的 `src/cutrepo/web/editor.js`。使用 CutRepo 无需安装 Node.js。
+
 ### 点击文字，直接改 HTML 源码
 
 用 `ui.html` 声明标题、花字、字幕等文字图层。选中文字后，右侧显示渲染时使用的 HTML 片段。把颜色、字号、描边等样式直接写在标签里，改 `color` 就能预览新颜色。位置、旋转、时间和动画仍由图层管理。
@@ -266,7 +301,7 @@ p.objects["dialogue"].texts.reply = '<span style="color:cyan;font-size:56px">确
 p.save()
 ```
 
-每段源码为单行，最多 4096 字，画面换行用 `<br>`。支持 `span b i strong em mark u s sub sup small br ruby rt rp`、`class` 和 `style`。文字中的小于号可写成 `&lt;`。渲染器在独立的离线 Chromium 页面排版，按内容和样式缓存透明图片。脚本、外部资源和交互不可用。
+HTML 源码可分行书写。默认排版会保留文本节点中的空白和换行，也可显式用 `<br>`。支持 `span b i strong em mark u s sub sup small br ruby rt rp`、`class` 和 `style`。文字中的小于号可写成 `&lt;`。渲染器在独立的离线 Chromium 页面排版，按内容和样式缓存透明图片。脚本、外部资源和交互不可用。
 
 已有自定义绘制函数的工程仍可用 `ui.Text`。素材本身的像素没有可供编辑的文字源码。
 

@@ -18,9 +18,11 @@ python3 -m venv .venv
 ./start.sh
 ```
 
-## 给 Agent 指定语音识别模型
+## 给 Agent 指定语音识别和时间对齐偏好
 
-编辑 [PREFERENCES.md](PREFERENCES.md) 即可为整部作品指定 ASR。跨工程的个人偏好可写在 `~/.config/cutrepo/PREFERENCES.md`。本次对话优先，其次是项目偏好，最后是个人默认。只想使用个人默认时，删除项目中指定模型的那句话。
+默认推荐 **SenseVoiceSmall 转录全文 + 本地 Whisper Base 按需对齐**。录播在接口限制内优先一次转完。需要定位台词时，给本地模型提供候选音频和对应原文，得到词级时间估计。我们只验证过手动分块的短样本，剪辑点仍需核对。
+
+编辑 [PREFERENCES.md](PREFERENCES.md) 即可为整部作品指定 ASR。跨工程的个人偏好可写在 `~/.config/cutrepo/PREFERENCES.md`。本次对话优先，其次是项目偏好，最后是个人默认。只想使用个人默认时，移除项目中对应的偏好。
 
 这些文字供遵循 [AGENTS.md](AGENTS.md) 的 Agent 按需读取。网页和渲染器不会自动上传素材或执行转录。硅基流动密钥从环境变量 `SILICONFLOW_KEY` 读取。如果已在 `~/.bashrc` 中导出该变量，从新的交互式 Bash 启动 Agent 即可。也可以临时设置后再启动。
 

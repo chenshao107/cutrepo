@@ -117,24 +117,39 @@ function setupLayers({ video, seek, current, controls, changed }) {
       sheets.delete(sheets.keys().next().value);
     return image;
   }
-  function paintMedia(item, f, v) {
-    const { first, stop, width, height, grid, cues } = item.media;
-    const index = v.in_point + nativeFrame(item, f) - v.start;
-    const n = cues
-      ? cues.findLastIndex((start) => start <= index)
-      : index - first;
-    if (item.drawn === n) return;
+  function mediaTile(media, index) {
+    return media.cues
+      ? media.cues.findLastIndex((start) => start <= index)
+      : index - media.first;
+  }
+  function paintMedia(item, f, v, span) {
+    const { first, width, height, grid, cues } = item.media;
     const count = grid * grid;
+    const source = (frame) => v.in_point + nativeFrame(item, frame) - v.start;
+    const fetchTile = (tile) =>
+      sheet(item.prefix + "." + Math.floor(tile / count) + ".webp");
+    const [start, end] = item.spans[span];
+    if (f < start) {
+      // Warm up the first visible frame while the layer is still hidden.
+      if (start - f <= fps / 2) fetchTile(mediaTile(item.media, source(start)));
+      return;
+    }
+    const index = source(f);
+    const n = mediaTile(item.media, index);
+    const image = fetchTile(n);
+    // At a cut the next sheet can be earlier in the file, or skip many cues.
+    // A held cue can also straddle a cut, so check this before skipping a redraw.
     const chunk = Math.floor(n / count);
-    const url = (part) => item.prefix + "." + part + ".webp";
-    const image = sheet(url(chunk));
-    if ((chunk + 1) * count < (cues?.length ?? stop - first))
-      sheet(url(chunk + 1));
+    const next = cues ? cues[n + 1] : first + (chunk + 1) * count;
+    if (next != null && next - index < end - f) {
+      fetchTile((chunk + 1) * count);
+    } else if (item.spans[span + 1]) {
+      fetchTile(mediaTile(item.media, source(item.spans[span + 1][0])));
+    }
+    // Do not expose the plate while waiting for a new overlay after a seek.
+    if (item.drawn === n || !image.complete || !image.naturalWidth) return;
     const ctx = item.img.getContext("2d");
-    ctx.clearRect(0, 0, width, height);
-    item.drawn = null;
-    delete item.img.dataset.frame;
-    if (!image.complete || !image.naturalWidth) return;
+    ctx.globalCompositeOperation = "copy";
     const tile = n % count;
     ctx.drawImage(
       image,
@@ -187,9 +202,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
     lanes.style.setProperty("--head", pct(f));
     for (const item of items) {
       const v = values[item.id],
-        active = item.spans.some(([a, b]) => a <= f && f < b);
+        span = item.spans.findIndex(([, end]) => f < end),
+        active = span >= 0 && item.spans[span][0] <= f;
       item.box.hidden = !active || !v.visible;
-      if (active && v.visible && item.media) paintMedia(item, f, v);
+      if (span >= 0 && v.visible && item.media) paintMedia(item, f, v, span);
       if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
         "chosen",

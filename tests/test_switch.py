@@ -102,6 +102,31 @@ def check(browser, root):
     other.click('#discard')
     other.wait_for_selector(card)
     print('PASS separate composited cue, visibility and live redraw')
+    # Reverse the two seconds. Delay the incoming blue tile across the cut:
+    # it must be requested in advance and the red tile must remain opaque.
+    other.evaluate('video.currentTime = 0')
+    other.wait_for_selector(card+' canvas[data-frame="0"]')
+    held = []
+    other.route('**/*.1.0.webp', lambda route: held.append(route))
+    subprocess.run([str(Path(CLI).with_name('python')), '-c', """
+from cutrepo import Project
+p = Project.open()
+second = p.edit('split', start=24)
+p.edit('move', id=second.id, index=0)
+p.save()
+"""], cwd=b, check=True)
+    other.wait_for_selector(card+' canvas[data-frame="24"]')
+    other.wait_for_function('video.readyState >= 2 && video.currentTime < 1')
+    assert held, 'next cut was not prefetched'
+    other.evaluate('video.currentTime = 1.1')
+    other.wait_for_function('!video.seeking && video.currentTime > 1')
+    assert other.locator(card+' canvas').evaluate("""el => {
+        const [r,g,b,a] = el.getContext('2d').getImageData(50,50,1,1).data
+        return r === 70 && b === 0 && a === 255
+    }""")
+    held[0].continue_()
+    other.wait_for_selector(card+' canvas[data-frame="0"]')
+    print('PASS backwards cut prefetch and no blank frame during delayed load')
     (b/'main.py').write_text('raise ValueError("intentional")')
     other.wait_for_selector('#error:visible')
     assert fetch(first+'status')['version']==one['version']

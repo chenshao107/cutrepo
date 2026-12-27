@@ -11,7 +11,7 @@ import numpy as np
 from moviepy import VideoFileClip
 from imageio_ffmpeg import get_ffmpeg_exe
 
-import ui
+from cutrepo import ui
 
 
 class RenderTest(unittest.TestCase):
@@ -41,13 +41,13 @@ class RenderTest(unittest.TestCase):
     def test_shared_parameter(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for filename in ('project.py','scene.py','layers.py','timeline.py','main.py','render.py','ui.py'):
-                shutil.copy(filename, root)
-            shutil.copytree('assets', root/'assets')
+            demo = Path(__file__).resolve().parents[1]/'examples/moon'
+            shutil.copy(demo/'main.py', root)
+            shutil.copytree(demo/'assets', root/'assets')
 
             def render(power):
                 (root/'parameters.json').write_text(json.dumps({'hit.power':power}))
-                subprocess.run([sys.executable, 'render.py', 'sample.mp4',
+                subprocess.run([sys.executable, '-m', 'cutrepo.render', 'sample.mp4',
                                 '--start', '4', '--end', '4.5'], cwd=root, check=True)
                 with VideoFileClip(str(root/'sample.mp4'), audio=False) as clip:
                     pcm = subprocess.check_output([get_ffmpeg_exe(), "-v", "error", "-i",

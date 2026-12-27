@@ -1,11 +1,12 @@
 import unittest
+from pathlib import Path
 from PIL import Image
 import numpy as np
 from moviepy import ColorClip
 
-from layers import Layer, Stack, resolve, overrides
-from timeline import Timeline
-from project import Project
+from cutrepo.layers import Layer, Stack, resolve, overrides
+from cutrepo import Timeline
+from cutrepo import Project
 
 
 class LayerTest(unittest.TestCase):
@@ -15,7 +16,7 @@ class LayerTest(unittest.TestCase):
         self.red = Layer('r', 'red', Image.new('RGBA', (10, 6), 'red'), start=1, end=1.5)
         self.blue = Layer('b', 'blue', Image.new('RGBA', (4, 4), 'blue'),
                           start=.2, end=.6, anchor='output', z=3)
-        self.stack = Stack([self.red, self.blue], self.edit, self.source.size)
+        self.stack = Stack([self.red, self.blue], self.edit, self.source.size, Path.cwd())
 
     def frame(self, changes=None):
         meta = dict(layers=self.stack.meta, controls=[], timeline=self.edit.data())
@@ -44,7 +45,7 @@ class LayerTest(unittest.TestCase):
 
     def test_python_motion_follows_cut_and_manual_transform(self):
         self.red.motion = lambda t: dict(dx=t*20, opacity=.5)
-        self.stack = Stack([self.red], self.edit, self.source.size)
+        self.stack = Stack([self.red], self.edit, self.source.size, Path.cwd())
         get = self.frame({'r':{'x':-5}})
         for t in (.4, 2.4):
             self.assertEqual(get(t)[10,10,0],0)

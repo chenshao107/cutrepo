@@ -1,0 +1,125 @@
+"""CutRepo commands. A single local service is shared by all open calls."""
+import argparse
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import webbrowser
+
+from .library import create, data_dir, project_id
+
+
+def request(port, endpoint, data=None):
+    client = HTTPConnection('127.0.0.1', port, timeout=12)
+    try:
+        if data is None:
+            client.request('GET', endpoint)
+        else:
+            client.request('POST', endpoint, json.dumps(data), {'Content-Type': 'application/json'})
+        response = client.getresponse()
+        try:
+            value = json.load(response)
+        except (ValueError, UnicodeError):
+            raise ValueError(f'端口 {port} 没有返回有效的 CutRepo 响应') from None
+        if response.status != 200:
+            raise ValueError(value.get('error', f'请求失败 HTTP {response.status}'))
+        return value
+    finally:
+        client.close()
+
+
+def connect(port, start=False):
+    try:
+        info = request(port, '/api/projects')
+    except ConnectionRefusedError:
+        if not start:
+            raise ValueError('CutRepo 服务尚未启动') from None
+        folder = data_dir()
+        folder.mkdir(exist_ok=True, parents=True)
+        log = folder/'server.log'
+        with log.open('ab') as stream:
+            proc = subprocess.Popen([sys.executable, '-m', 'cutrepo', 'serve', '--port', str(port)],
+                                    stdin=subprocess.DEVNULL, stdout=stream, stderr=stream,
+                                    start_new_session=True, cwd=folder)
+        for _ in range(80):
+            time.sleep(.1)
+            try:
+                return connect(port)
+            except ValueError:
+                if proc.poll() is not None:
+                    break
+        raise ValueError(f'服务未启动，请查看 {log}')
+    if not isinstance(info, dict) or info.get('app') != 'cutrepo':
+        raise ValueError(f'端口 {port} 已被占用')
+    return info['projects']
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='cutrepo')
+    commands = parser.add_subparsers(dest='command', required=True)
+    port_default = os.environ.get('CUTREPO_PORT', '8787')
+    for name, help_text in [('serve','前台运行工程选择页'), ('open','打开工程并输出预览地址'),
+                            ('list','列出最近工程'), ('status','查看工程状态'),
+                            ('close','关闭指定工程的进程'), ('stop','停止整个服务'),
+                            ('init','在空目录创建工程'), ('render','导出成片或单帧')]:
+        cmd = commands.add_parser(name, help=help_text)
+        if name not in ('init', 'render'):
+            cmd.add_argument('--port', type=int, default=port_default)
+        if name in ('open', 'close', 'status', 'init'):
+            cmd.add_argument('path', nargs='?', default='.', type=Path)
+        if name == 'open':
+            cmd.add_argument('--browser', action='store_true', help='同时打开浏览器')
+        if name == 'serve':
+            cmd.add_argument('projects', nargs='*', type=Path, help='添加到最近工程，按需加载')
+        if name == 'render':
+            cmd.add_argument('--project', default='.', type=Path)
+            cmd.add_argument('output', type=Path)
+            cmd.add_argument('--preview', action='store_true')
+            for option in ('frame', 'start', 'end'):
+                cmd.add_argument('--'+option, type=float)
+    args = parser.parse_args()
+    try:
+        if args.command == 'render':
+            command = [sys.executable, '-B', '-m', 'cutrepo.render', str(args.output.expanduser().resolve())]
+            for option in ('frame', 'start', 'end'):
+                if getattr(args, option) is not None:
+                    command.extend(['--'+option, str(getattr(args, option))])
+            if args.preview:
+                command.append('--preview')
+            return subprocess.call(command, cwd=args.project.expanduser())
+        if args.command == 'init':
+            root = args.path.expanduser().resolve()
+            create(root)
+            print(root)
+            return
+        port = args.port
+        if not 1 <= port <= 65535:
+            parser.error('无效的端口')
+        if args.command == 'serve':
+            from .server import serve
+            return serve(port, [p.expanduser() for p in args.projects])
+        if args.command == 'open' and not (args.path.expanduser()/'main.py').is_file():
+            parser.error('目录中没有 main.py，创建工程请使用 cutrepo init')
+        projects = connect(port, start=args.command == 'open')
+        if args.command == 'list':
+            print(json.dumps(projects, indent=2, ensure_ascii=False))
+        elif args.command == 'stop':
+            request(port, '/api/stop', {})
+        else:
+            root = args.path.expanduser().resolve()
+            key = project_id(root)
+            if args.command == 'open':
+                result = request(port, '/api/open', {'path': str(root)})
+                url = f"http://localhost:{port}{result['url']}"
+                print(url)
+                if args.browser:
+                    webbrowser.open(url)
+            elif args.command == 'close':
+                request(port, '/api/close', {'id': key})
+            elif args.command == 'status':
+                print(json.dumps(request(port, f'/projects/{key}/status'), ensure_ascii=False, indent=2))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))

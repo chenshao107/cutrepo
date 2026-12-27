@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 from moviepy import AudioClip, VideoClip
 
-from timeline import Timeline
+from cutrepo import Timeline
 
 
 class TimelineTest(unittest.TestCase):

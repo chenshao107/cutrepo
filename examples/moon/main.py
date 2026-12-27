@@ -6,7 +6,7 @@ from moviepy import (VideoFileClip, AudioFileClip, CompositeAudioClip,
                      concatenate_videoclips, ImageClip)
 from PIL import ImageColor
 
-import ui
+from cutrepo import ui
 
 ASSETS = Path(__file__).parent / "assets"
 TITLE = "月球迫降"

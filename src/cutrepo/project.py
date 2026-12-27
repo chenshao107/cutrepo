@@ -1,14 +1,18 @@
 """The editor and Python scripts share this object model and commit boundary."""
 from copy import deepcopy
 from dataclasses import dataclass, field
-import math
+import json
+from pathlib import Path
 import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import uuid
 
-import layers
-import scene
-from timeline import Timeline
-import ui
+from . import layers
+from . import scene
+from .timeline import Timeline
+from . import ui
 
 
 class Component:
@@ -72,33 +76,24 @@ class Object:
 
 class Project:
     @classmethod
-    def open(cls):
-        """Open a trusted script for editing, without starting a server."""
-        project, source, _ = cls.build()
-        source.close()
-        return project
+    def open(cls, root='.'):
+        """Inspect trusted code in a fresh interpreter, retaining only editable data."""
+        store = scene.Store(root)
+        if not (store.root / 'main.py').is_file():
+            raise FileNotFoundError(f'缺少 {store.root}/main.py')
+        with TemporaryDirectory() as folder:
+            manifest = Path(folder) / 'manifest.json'
+            subprocess.run([sys.executable, '-B', '-m', 'cutrepo.runtime', str(manifest)],
+                           cwd=store.root, check=True)
+            meta, revision = json.loads(manifest.read_bytes())
+        state = store.read()
+        if revision != state[1]:
+            raise scene.Conflict('打开期间工程已变更，请重新打开')
+        return cls(meta, state, store=store)
 
-    @classmethod
-    def build(cls):
-        """Resolve script defaults and persisted edits once per build."""
-        state = scene.read()
-        ui.bind(state[0]['parameters'])
-        import main
-        source = main.build()
-        try:
-            if not all(v and math.isfinite(v) and v > 0 for v in (source.fps, source.duration)):
-                raise ValueError('build() must return a finite clip with a positive fps')
-            edit = Timeline.for_clip(source, state=state[0])
-            canvas = list(map(int, source.size))
-            stack = layers.Stack(ui.layers, edit, canvas)
-            meta = dict(layers=stack.meta, controls=ui.describe(), timeline=edit.data(), canvas=canvas)
-            return cls(meta, state), source, stack
-        except Exception:
-            source.close()
-            raise
-
-    def __init__(self, meta, state=None):
-        self._data, self.revision = state or scene.read()
+    def __init__(self, meta, state=None, *, store=None):
+        self.store = store or scene.Store()
+        self._data, self.revision = state or self.store.read()
         self._meta = meta
         self.timeline = Timeline(**meta['timeline'])
         self._index()
@@ -137,7 +132,7 @@ class Project:
 
         for item in self._data['images']:
             if (not re.fullmatch(r'png_[0-9a-f]{32}', item['id'])
-                    or not (layers.STICKERS / (item['id']+'.png')).is_file()):
+                    or not (self.store.stickers / (item['id']+'.png')).is_file()):
                 raise ValueError(f'贴图不存在 {item["id"]}')
         prototypes = {}
         for info in self._meta['layers'] + self._data['images']:
@@ -237,7 +232,7 @@ class Project:
 
     def add_image(self, raw, name, anchor='output', start=0):
         item = layers.import_png(raw, name, anchor, start,
-                                 dict(self._meta, timeline=self.timeline.data(), layers=self.layers))
+                                 dict(self._meta, timeline=self.timeline.data()), self.store.stickers)
         item['defaults']['z'] = max((v['z'] for v in self.values.values()), default=0) + 1
         self._data['images'].append(item)
         self._index()
@@ -283,5 +278,5 @@ class Project:
 
     def save(self):
         self._data['timeline'] = self.timeline.document()
-        self.revision = scene.save(self._data, self.revision)
+        self.revision = self.store.save(self._data, self.revision)
         return self.revision

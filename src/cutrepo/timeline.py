@@ -3,7 +3,7 @@ from bisect import bisect_right
 import json
 import math
 import uuid
-import scene
+from . import scene
 
 
 
@@ -51,7 +51,7 @@ class Timeline:
         if path is not None:
             data = json.loads(path.read_text()) if path.exists() else None
         else:
-            data = (scene.read()[0] if state is None else state)["timeline"]
+            data = (scene.Store().read()[0] if state is None else state)["timeline"]
         if data is None:
             return cls(fps, frames)
         if (data.get("fps"), data.get("frames")) != (fps, frames):

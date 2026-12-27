@@ -222,7 +222,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       item.timer = setTimeout(async () => {
         if (!items.includes(item)) return;
         try {
-          const r = await fetch("/motion", {
+          const r = await fetch("./motion", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ version, revision, id: item.id, params }),
@@ -614,8 +614,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
       img.alt = info.name;
       img.draggable = false;
       img.src = thumb.src = info.imported
-        ? "/stickers/" + info.prototype + ".png"
-        : "/" + s.version + "." + info.index + ".png";
+        ? "./stickers/" + info.prototype + ".png"
+        : "./" + s.version + "." + info.index + ".png";
       for (const pos of ["nw", "ne", "sw", "se", "turn"]) {
         const handle = el("i", pos, box);
         handle.dataset.op = pos === "turn" ? "rotation" : "scale";
@@ -679,7 +679,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     block(true);
     $("png-message").textContent = "更新贴图…";
     try {
-      const response = await fetch("/stickers", {
+      const response = await fetch("./stickers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version, revision, ...body }),
@@ -691,7 +691,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
             : "请使用有效的静态 PNG（最多 1600 万像素）",
         );
       const { selected: id } = await response.json();
-      const s = await (await fetch("/status")).json();
+      const s = await (await fetch("./status")).json();
       if (s.version !== version || s.layerError) throw Error("请等待工程更新");
       controls.clear();
       selection = id;
@@ -759,7 +759,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     saving = true;
     block(true);
     try {
-      const r = await fetch("/layers", {
+      const r = await fetch("./layers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version, revision, values: changes }),

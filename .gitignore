@@ -7,3 +7,7 @@ output/
 # Local footage and provider credentials
 workspace/
 .env
+
+*.egg-info/
+build/
+dist/

@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import math
 import re
 
-import scene
+from . import scene
 
 
 _controls = {}
@@ -14,7 +14,7 @@ _object_ids = {_default_object['id']}
 
 
 def read():
-    values = scene.read()[0]["parameters"]
+    values = scene.Store().read()[0]["parameters"]
     if type(values) is not dict:
         raise ValueError('工程参数应为对象')
     return values
@@ -139,7 +139,7 @@ layers = []
 
 def layer(id, name, source, **properties):
     """Declare one editable still image or a Python-generated PIL image."""
-    from layers import Layer
+    from .layers import Layer
     if not isinstance(id, str) or not id.strip() or id in _object_ids:
         raise ValueError(f"图层 ID 为空或重复: {id}")
     if not isinstance(name, str) or not name.strip():

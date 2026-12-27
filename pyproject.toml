@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cutrepo"
+version = "0.1.0"
+description = "A programmable video editor with a local multi-project browser UI"
+requires-python = ">=3.10"
+dependencies = ["moviepy==2.2.1", "numpy>=1.25", "Pillow>=9.2"]
+
+[project.scripts]
+cutrepo = "cutrepo.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["cutrepo"]
+
+[tool.setuptools.package-data]
+cutrepo = ["web/*.html", "web/*.js", "web/*.css", "templates/*"]

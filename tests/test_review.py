@@ -84,7 +84,7 @@ def check_layers(root, page):
     assert entry['anchor']=='output' and entry['defaults']['start']==0
     page.wait_for_selector('.sticker[data-layer^="png_"]:visible')
     assert prop('end') == 72
-    subprocess.run([str(Path('.venv/bin/python').absolute()),'render.py','out.png','--frame','0'],
+    subprocess.run([str(Path('.venv/bin/python').absolute()),'-m','cutrepo.render','out.png','--frame','0'],
                    check=True,cwd=root)
     from PIL import Image
     with Image.open(root/'out.png') as frame, Image.open(root/'assets/score.png') as png:
@@ -121,7 +121,7 @@ def check_layers(root, page):
     page.click('#layer-save')
     page.wait_for_selector('#layer-commit',state='hidden')
     subprocess.run([str(Path('.venv/bin/python').absolute()),'-c',f"""
-from project import Project
+from cutrepo import Project
 p=Project.open()
 a,b=p.objects['sparks'],p.objects['{clone}']
 assert (a.transform.x,a.motion.strength)==(580,12)
@@ -149,8 +149,7 @@ p.save()
     print('PASS image layers, transform, lock, order, trimming, undo and persistence')
 
 
-def check(root, browser):
-    url = 'http://127.0.0.1:18787/'
+def check(root, browser, url):
     page = browser.new_page()
     page.set_default_timeout(45000)
     page.goto(url)
@@ -326,22 +325,24 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
-        for item in ('project.py','scene.py','layers.py','timeline.py','main.py','render.py','server.py','worker.py','ui.py'):
-            shutil.copy(item, root)
-        for folder in ('assets','web'):
-            shutil.copytree(folder, root / folder)
-        proc = subprocess.Popen([str(Path('.venv/bin/python').absolute()), 'server.py'],
-                                cwd=root, env=dict(os.environ, PORT='18787'))
+        demo = Path(__file__).resolve().parents[1]/'examples/moon'
+        shutil.copy(demo/'main.py', root)
+        shutil.copytree(demo/'assets', root/'assets')
+        cli = str(Path('.venv/bin/cutrepo').absolute())
+        port = '18787'
+        proc = subprocess.Popen([cli, 'serve', '--port', port],
+                                cwd=root, env=dict(os.environ, XDG_DATA_HOME=str(root/'xdg')))
         try:
             browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             for _ in range(50):
                 assert proc.poll() is None
                 try:
-                    urlopen('http://127.0.0.1:18787/status', timeout=1).close()
+                    urlopen('http://127.0.0.1:18787/api/projects', timeout=1).close()
                     break
                 except OSError:
                     time.sleep(.1)
-            check(root, browser)
+            url = subprocess.check_output([cli,'open','--port',port,str(root)],text=True).strip()
+            check(root, browser, url)
             browser.close()
             print('PASS')
         finally:

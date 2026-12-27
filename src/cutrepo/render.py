@@ -2,8 +2,8 @@
 import argparse
 import json
 from pathlib import Path
-import ui
-from project import Project
+from . import ui
+from .runtime import build
 
 
 def render():
@@ -18,7 +18,7 @@ def render():
     args = parser.parse_args()
     if args.interactive and not args.preview:
         parser.error('--interactive requires --preview')
-    project, source, stack = Project.build()
+    project, source, stack = build()
     import main
     edit = project.timeline
     clip = edit.apply(source)
@@ -47,6 +47,12 @@ def render():
                          ffmpeg_params=['-pix_fmt','yuv420p','-movflags','+faststart',
                                         '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
                          logger=None)
+    if args.interactive:
+        from PIL import Image
+        t = min(clip.duration*.42, max(0, clip.duration-1/clip.fps))
+        cover = Image.fromarray(clip.get_frame(t)).convert('RGB')
+        cover.thumbnail((480, 270))
+        cover.save(dest.with_suffix('.jpg'), quality=85)
     if args.preview:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
                     canvas=canvas, layers=stack.meta if args.interactive else [],

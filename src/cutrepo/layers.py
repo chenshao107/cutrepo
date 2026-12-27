@@ -7,10 +7,8 @@ from io import BytesIO
 
 from PIL import Image
 
-import scene
-import ui
+from . import ui
 
-STICKERS = scene.ROOT / "stickers"
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
 FIELDS = {"x", "y", "scale", "rotation", "opacity", "visible", "locked", "z", "start", "end"}
 OFFSETS = {"x", "y", "rotation"}
@@ -103,11 +101,11 @@ class Layer:
         self.style = dict(scale=scale, rotation=rotation, opacity=opacity, z=z,
                           visible=visible, locked=locked)
 
-    def prepare(self, edit, size, index):
+    def prepare(self, edit, size, index, root):
         if isinstance(self.source, Image.Image):
             self.image = self.source.convert("RGBA")
         else:
-            with Image.open(scene.ROOT / self.source) as image:
+            with Image.open(root / self.source) as image:
                 self.image = image.convert("RGBA")
         x, y = self.position if self.position is not None else (size[0]/2, size[1]/2)
         limit = edit.frames if self.anchor == "source" else edit.length
@@ -133,8 +131,8 @@ def sample(motion, params, count, fps):
     return [motion_sample(motion, i/fps) for i in range(count)]
 
 
-def import_png(raw, name, anchor, start, meta):
-    from timeline import Timeline
+def import_png(raw, name, anchor, start, meta, directory):
+    from .timeline import Timeline
     edit = Timeline(**meta["timeline"])
     if anchor not in ("source", "output") or not isinstance(name, str):
         raise ValueError("无效图片属性")
@@ -152,17 +150,17 @@ def import_png(raw, name, anchor, start, meta):
     defaults = validate(dict(x=w/2, y=h/2, rotation=0, scale=scale, z=0,
                              visible=True, locked=False, opacity=1, start=start,
                              end=min(limit, start+max(1, round(3*edit.fps)))))
-    STICKERS.mkdir(exist_ok=True)
-    rgba.save(STICKERS / (key + ".png"))
+    directory.mkdir(exist_ok=True)
+    rgba.save(directory / (key + ".png"))
     return dict(id=key, name=name.strip()[:64] or "贴图", anchor=anchor, imported=True,
                 width=rgba.width, height=rgba.height, defaults=defaults)
 
 
 class Stack:
-    def __init__(self, layers, edit, size):
+    def __init__(self, layers, edit, size, root):
         self.edit = edit
         self.items = list(layers)
-        self.meta = [layer.prepare(edit, size, i) for i, layer in enumerate(layers)]
+        self.meta = [layer.prepare(edit, size, i, root) for i, layer in enumerate(layers)]
 
     def assets(self, dest):
         samples = {}
@@ -180,7 +178,7 @@ class Stack:
             v = project.values[info["id"]]
             if info.get("imported"):
                 layer = Layer(info["id"], info["name"], None, anchor=info["anchor"])
-                with Image.open(STICKERS / (info["prototype"] + ".png")) as image:
+                with Image.open(project.store.stickers / (info["prototype"] + ".png")) as image:
                     layer.image = image.convert("RGBA")
             else:
                 layer = copy(self.items[info["index"]])

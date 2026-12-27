@@ -132,7 +132,7 @@ function setupTimeline({ video, current, select, controls, layers }) {
     const base = version;
     update();
     try {
-      const res = await fetch("/sequence", {
+      const res = await fetch("./sequence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -189,7 +189,7 @@ function setupTimeline({ video, current, select, controls, layers }) {
     saving = true;
     update();
     try {
-      const res = await fetch("/timeline", {
+      const res = await fetch("./timeline", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

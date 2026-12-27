@@ -1,0 +1,110 @@
+"""Browser and CLI smoke test with two live projects and a private registry."""
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+from urllib.request import urlopen
+from urllib.error import HTTPError
+
+
+
+
+CLI = str(Path('.venv/bin/cutrepo').absolute())
+BASE = 'http://localhost:18789/'
+
+
+def fetch(route):
+    with urlopen(route, timeout=3) as response:
+        return json.load(response)
+
+
+def check(browser, root):
+    def run(command, *args):
+        return subprocess.check_output([CLI, command, '--port', '18789', *args], text=True).strip()
+
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda exc: errors.append(str(exc)))
+    page.goto(BASE)
+    page.click('#new')
+    page.fill('#path', str(root))
+    page.click('#go')
+    page.wait_for_selector('#invalid:not(:empty)')
+    assert not (root/'main.py').exists()
+    a = root/'第一个 工程'
+    page.fill('#path', str(a))
+    page.click('#go')
+    page.wait_for_function('window.video?.readyState>=2')
+    first = page.url
+    assert run('open', str(a)) == first
+    page.fill('#text', 'Only A')
+    page.click('#save')
+    page.wait_for_selector('article')
+    print('PASS home, create and CLI reuse')
+    b = root/'另一个'
+    subprocess.run([CLI, 'init', str(b)], check=True)
+    (b/'main.py').write_text((b/'main.py').read_text().replace('duration=3','duration=2'))
+    other = browser.new_page()
+    other.goto(BASE)
+    other.click('#open')
+    other.fill('#path', str(b))
+    other.click('#go')
+    other.wait_for_function('window.video?.readyState>=2')
+    second = other.url
+    assert first != second and first.startswith(BASE) and second.startswith(BASE)
+    one = fetch(first+'status')
+    two = fetch(second+'status')
+    assert one['meta']['duration'] == 3 and two['meta']['duration'] == 2
+    assert one['notes'][0]['text']=='Only A' and two['notes']==[]
+    assert not (b/'.review/notes.json').exists()
+    assert len(json.loads(run('list')))==2
+    (b/'main.py').write_text('raise ValueError("intentional")')
+    other.wait_for_selector('#error:visible')
+    assert fetch(first+'status')['version']==one['version']
+    assert not fetch(first+'status')['error']
+    print('PASS simultaneous previews, notes, separate rebuild and failure')
+    other.click('a.back')
+    other.wait_for_selector('article img')
+    other.on('dialog',lambda dialog: dialog.accept())
+    key=second.split('/')[-2]
+    row=other.locator(f'article[data-id="{key}"]')
+    row.locator('footer button').click()
+    other.wait_for_selector('text=从列表移除')
+    try:
+        fetch(second+'status')
+        raise AssertionError('closed session still reachable')
+    except HTTPError as exc:
+        assert exc.code == 410
+    assert fetch(first+'status')['version']==one['version']
+    row.locator('footer button').click()
+    row.wait_for(state='detached')
+    assert (b/'main.py').is_file()
+    assert not errors, errors
+    print('PASS project close and forget without affecting another preview')
+
+
+if __name__ == '__main__':
+    from playwright.sync_api import sync_playwright
+    with TemporaryDirectory() as tmp, sync_playwright() as pw:
+        root = Path(tmp)
+        proc = subprocess.Popen([CLI,'serve','--port','18789'], cwd=root,
+                                env=dict(os.environ, XDG_DATA_HOME=tmp))
+        try:
+            browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+            for _ in range(70):
+                assert proc.poll() is None
+                try:
+                    fetch(BASE+'api/projects')
+                    break
+                except OSError:
+                    time.sleep(.1)
+            check(browser, root)
+            browser.close()
+            subprocess.run([CLI, 'stop', '--port', '18789'], check=True)
+            assert proc.wait(timeout=15) == 0
+            print('PASS CLI shutdown')
+        finally:
+            proc.terminate()
+            proc.wait(timeout=15)

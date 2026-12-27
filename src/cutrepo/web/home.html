@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>工程列表 · CutRepo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --line: #303239;
+      --mint: #99f6ce;
+      --muted: #a5a9b4;
+    }
+    body {
+      margin: 0;
+      background: #101114;
+      color: #eff0f4;
+      font:
+        14px/1.55 system-ui,
+        sans-serif;
+    }
+    header {
+      background: #17181c;
+      border-bottom: 1px solid var(--line);
+    }
+    nav,
+    main {
+      width: min(1056px, 92%);
+      margin: auto;
+    }
+    nav,
+    section,
+    .actions,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    nav {
+      height: 66px;
+    }
+    b.logo {
+      font: bold 20px Arial;
+      letter-spacing: -0.65px;
+    }
+    .logo:before {
+      content: "";
+      box-sizing: border-box;
+      display: inline-block;
+      width: 18px;
+      height: 16px;
+      border: 5px solid var(--mint);
+      margin-right: 10px;
+      vertical-align: -1px;
+      transform: skew(-18deg);
+    }
+    small,
+    .note,
+    code {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    code,
+    .time {
+      font:
+        12px/1.5 ui-monospace,
+        monospace;
+    }
+    .right {
+      margin-left: auto;
+    }
+    section {
+      justify-content: space-between;
+      margin: 54px 0 30px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 28px;
+      letter-spacing: 0.4px;
+      margin: 0;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0;
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+      border-radius: 8px;
+      padding: 9px 15px;
+      background: #202127;
+      border: 1px solid #393c46;
+    }
+    button {
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover {
+      background: #2f323a;
+    }
+    button:focus-visible,
+    input:focus {
+      outline: 2px solid var(--mint);
+      outline-offset: 2px;
+    }
+    button.primary {
+      background: var(--mint);
+      color: #0b3326;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .primary:hover {
+      background: #bcffdf;
+    }
+    button:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+    button svg {
+      vertical-align: -3px;
+      margin-right: 7px;
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+    }
+    #projects {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+      gap: 22px;
+    }
+    article {
+      background: #191a1f;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      overflow: hidden;
+    }
+    article:only-child {
+      max-width: 517px;
+    }
+    article:hover {
+      border-color: #555966;
+    }
+    .card {
+      border: 0;
+      background: transparent;
+      text-align: left;
+      display: block;
+      width: 100%;
+      padding: 0;
+      white-space: normal;
+    }
+    .card:hover {
+      background: transparent;
+    }
+    .card:focus-visible {
+      outline-offset: -2px;
+    }
+    .poster {
+      position: relative;
+      display: grid;
+      place-items: center;
+      aspect-ratio: 16/9;
+      background: repeating-linear-gradient(
+        -45deg,
+        #20242a 0 9px,
+        #23272e 9px 10px
+      );
+      border-bottom: 1px solid var(--line);
+      color: #8d939e;
+      font: 15px monospace;
+    }
+    .poster img {
+      position: absolute;
+      inset: 0;
+      object-fit: cover;
+      width: 100%;
+      height: 100%;
+    }
+    .time {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: #101114dc;
+      border-radius: 4px;
+      padding: 2px 6px;
+      color: white;
+    }
+    .summary {
+      padding: 16px 17px 13px;
+    }
+    strong {
+      font-size: 16px;
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    code {
+      display: block;
+      margin-top: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: left;
+    }
+    footer {
+      margin: 0 17px;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+      justify-content: space-between;
+    }
+    footer button,
+    .quiet {
+      font-size: 12px;
+      background: transparent;
+      border: 0;
+      padding: 5px 7px;
+      color: #b0b5c0;
+    }
+    .state {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .state:before {
+      content: "";
+      display: inline-block;
+      margin-right: 7px;
+      background: currentColor;
+      border-radius: 50%;
+      width: 6px;
+      height: 6px;
+      vertical-align: 2px;
+    }
+    .on {
+      color: var(--mint);
+    }
+    .warn,
+    #error,
+    #invalid {
+      color: #ffad96;
+    }
+    #empty {
+      padding: 64px 15px;
+      text-align: center;
+      border: 1px dashed #3a3e45;
+      border-radius: 12px;
+      color: var(--muted);
+    }
+    .note {
+      margin: 28px 0;
+    }
+    dialog {
+      background: #191b21;
+      border: 1px solid #3b3e47;
+      border-radius: 14px;
+      padding: 26px;
+      width: min(440px, 94%);
+    }
+    dialog::backdrop {
+      background: #0009;
+    }
+    label {
+      display: block;
+      margin: 20px 0 6px;
+    }
+    input {
+      background: #101114;
+      width: 100%;
+      font-family: monospace;
+    }
+    dialog .actions {
+      justify-content: end;
+      margin-top: 24px;
+    }
+    @media (max-width: 600px) {
+      section {
+        margin-top: 30px;
+      }
+      .actions {
+        gap: 7px;
+      }
+      nav small {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <header>
+    <nav>
+      <b class="logo">CutRepo</b
+      ><small class="right" id="count">本地工作区</small>
+    </nav>
+  </header>
+  <main>
+    <section>
+      <h1>最近工程</h1>
+      <div class="actions">
+        <button id="open">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 19V5h8l3 3h8v3M2 19h18l3-8H5z" /></svg
+          >打开工程
+        </button>
+        <button id="new" class="primary">
+          <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" /></svg>新建工程
+        </button>
+      </div>
+    </section>
+    <p role="alert" id="error"></p>
+    <div id="projects"></div>
+    <div hidden id="empty">打开包含 main.py 的工程，或新建你的第一部作品。</div>
+    <p class="note">
+      只打开受信任的工程。打开后会在本机运行工程的 Python 代码。
+    </p>
+  </main>
+  <dialog id="dialog">
+    <form>
+      <h2></h2>
+      <label for="path">工程目录</label>
+      <input
+        id="path"
+        placeholder="~/Videos/我的作品"
+        autocomplete="off"
+        required
+      />
+      <p><small id="hint"></small></p>
+      <div role="alert" id="invalid"></div>
+      <div class="actions">
+        <button type="button" id="cancel">取消</button
+        ><button id="go" class="primary">打开</button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const dialog = $("dialog");
+    let previous,
+      working = false;
+    function add(parent, tag, cls, text) {
+      const el = document.createElement(tag);
+      el.className = cls;
+      if (text) el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    async function action(op, data) {
+      if (working) return;
+      working = true;
+      $("error").textContent = $("invalid").textContent = "";
+      try {
+        const response = await fetch("/api/" + op, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error || "操作失败");
+        if (result.url) location.assign(result.url);
+        else await refresh();
+      } catch (e) {
+        $(dialog.open ? "invalid" : "error").textContent = e.message;
+      } finally {
+        working = false;
+      }
+    }
+    function card(p) {
+      const article = add($("projects"), "article", "");
+      article.dataset.id = p.id;
+      const open = add(article, "button", "card");
+      open.disabled = !p.exists;
+      open.onclick = () => action("open", { path: p.path });
+      const poster = add(open, "div", "poster", "main.py");
+      if (p.cover) {
+        const img = add(poster, "img", "");
+        img.alt = "";
+        img.src = "/covers/" + p.id + "/" + p.cover + ".jpg";
+        img.onerror = () => img.remove();
+      }
+      if (p.duration) {
+        let t = Math.round(p.duration);
+        add(
+          poster,
+          "span",
+          "time",
+          [Math.floor(t / 60), t % 60]
+            .map((n) => String(n).padStart(2, "0"))
+            .join(":"),
+        );
+      }
+      const summary = add(open, "div", "summary");
+      add(summary, "strong", "", p.title).title = p.title;
+      const shortPath =
+        p.path.length > 49
+          ? "…/" + p.path.split("/").slice(-3).join("/")
+          : p.path;
+      add(summary, "code", "", shortPath).title = p.path;
+      const bar = add(article, "footer", "");
+      const info = !p.exists
+        ? "目录不可用"
+        : p.error
+          ? "构建失败"
+          : p.busy
+            ? "渲染中"
+            : p.active
+              ? "已打开"
+              : "未打开";
+      add(
+        bar,
+        "span",
+        "state " + (!p.exists || p.error ? "warn" : p.active ? "on" : ""),
+        info,
+      );
+      const end = add(bar, "button", "", p.active ? "关闭工程" : "从列表移除");
+      end.onclick = () => {
+        if (
+          p.active &&
+          !confirm("关闭此工程的预览进程？其他页面中未保存的修改可能丢失。")
+        )
+          return;
+        action(p.active ? "close" : "forget", { id: p.id });
+      };
+    }
+    async function refresh() {
+      try {
+        const { projects } = await (await fetch("/api/projects")).json();
+        $("count").textContent =
+          "本地工作区　/　" +
+          projects.filter((p) => p.active).length +
+          " 个工程运行中";
+        const key = JSON.stringify(projects);
+        if (key === previous) return;
+        $("projects").replaceChildren();
+        $("empty").hidden = projects.length > 0;
+        projects.forEach(card);
+        previous = key;
+      } catch (e) {
+        $("count").textContent = "服务连接中断";
+      }
+    }
+    function show(create) {
+      dialog.dataset.op = create ? "create" : "open";
+      dialog.querySelector("h2").textContent = create
+        ? "新建工程"
+        : "打开本地工程";
+      $("go").textContent = create ? "创建并打开" : "打开";
+      $("hint").textContent =
+        (create ? "请填写空目录或新目录。" : "请填写包含 main.py 的目录。") +
+        "支持 Linux 绝对路径与 ~/ 开头的路径。";
+      $("invalid").textContent = $("path").value = "";
+      dialog.showModal();
+      $("path").focus();
+    }
+    $("open").onclick = () => show(false);
+    $("new").onclick = () => show(true);
+    $("cancel").onclick = () => dialog.close();
+    dialog.querySelector("form").onsubmit = (e) => {
+      e.preventDefault();
+      action(dialog.dataset.op, { path: $("path").value });
+    };
+    refresh();
+    setInterval(refresh, 2500);
+  </script>
+</html>

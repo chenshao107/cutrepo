@@ -32,7 +32,9 @@
       border-bottom: 1px solid var(--line);
       background: #17181c;
     }
+    .back { font-size: 12px; color: var(--mint); text-decoration:none; }
     .logo {
+      text-decoration: none; color: inherit;
       font: bold 19px Arial;
       letter-spacing: -0.6px;
     }
@@ -288,10 +290,10 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="/controls.css" />
-  <link rel="stylesheet" href="/layers.css" />
+  <link rel="stylesheet" href="./controls.css" />
+  <link rel="stylesheet" href="./layers.css" />
   <header>
-    <div class="logo"><i></i>CutRepo</div>
+    <a href="/" class="logo" title="返回工程列表"><i></i>CutRepo</a><a href="/" class="back">工程列表</a>
     <small> / </small><b id="title">本地审片</b><small>main.py</small
     ><span class="right" id="status">● 正在连接</span>
   </header>
@@ -501,9 +503,9 @@
       <div id="notes"></div>
     </aside>
   </main>
-  <script src="/layers.js"></script>
-  <script src="/timeline.js"></script>
-  <script src="/controls.js"></script>
+  <script src="./layers.js"></script>
+  <script src="./timeline.js"></script>
+  <script src="./controls.js"></script>
   <script>
     const $ = (id) => document.getElementById(id),
       v = $("video");
@@ -577,7 +579,7 @@
       clearTimeout(timer);
       if (ready)
         timer = setTimeout(
-          () => post("/state", state()).catch((e) => hint(e.message)),
+          () => post("./state", state()).catch((e) => hint(e.message)),
           120,
         );
     }
@@ -717,7 +719,7 @@
       const text = $("text").value.trim();
       if (!ready || !text) return hint("请先选择片段并填写反馈。");
       try {
-        await post("/note", { ...state(), text });
+        await post("./note", { ...state(), text });
         $("text").value = "";
         hint("已保存至 .review/notes.json，告诉 Codex 读取反馈。");
       } catch (e) {
@@ -768,7 +770,7 @@
         if (n.version !== ver || (n.layerRevision && n.layerRevision !== layers.revision())) row.append("旧版时间码　");
         row.append(
           button("删除", async () => {
-            if (confirm("删除这条反馈？")) await post("/delete", { id: n.id });
+            if (confirm("删除这条反馈？")) await post("./delete", { id: n.id });
           }),
         );
         $("notes").append(row);
@@ -794,6 +796,7 @@
         a = 0;
         b = D;
       }
+      document.title = m.title + " · CutRepo";
       $("title").textContent = m.title;
       $("total").textContent = "/ " + fmt(D);
       $("spec").textContent = m.size.join(" × ") + "  /  " + F + " FPS";
@@ -816,11 +819,17 @@
         seek(old);
       };
       v.onerror = () => hint("浏览器无法加载预览，请检查 H.264 支持。");
-      v.src = "/" + ver + ".mp4";
+      v.src = "./" + ver + ".mp4";
     }
     async function poll() {
       try {
-        const s = await (await fetch("/status")).json();
+        const response = await fetch("./status");
+        if (response.status === 410) {
+          $("status").textContent = "工程已关闭，请返回工程列表重新打开";
+          return;
+        }
+        if (!response.ok) throw Error("读取工程失败");
+        const s = await response.json();
         $("status").textContent = s.error
           ? "● 构建失败"
           : s.busy
@@ -834,7 +843,7 @@
             return setTimeout(poll, 700);
           }
           if (s.meta.layers?.some(item => item.animated)) {
-            const response = await fetch("/" + s.version + ".motion.json");
+            const response = await fetch("./" + s.version + ".motion.json");
             if (!response.ok) throw Error("图层动画读取失败");
             s.motion = await response.json();
           }

@@ -52,7 +52,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
         pending = false;
         const seq = generation;
         try {
-          const res = await fetch("/frame", {
+          const res = await fetch("./frame", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...current(), values }),
@@ -332,7 +332,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     buttons();
     message("正在保存并更新视频…");
     try {
-      const res = await fetch("/parameters", {
+      const res = await fetch("./parameters", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

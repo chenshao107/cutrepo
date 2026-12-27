@@ -3,17 +3,16 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from moviepy import ColorClip
 import numpy as np
 from PIL import Image
 
-import layers
-from project import Project
-import scene
-from timeline import Timeline
-import ui
+from cutrepo import layers
+from cutrepo import Project
+from cutrepo import scene
+from cutrepo import Timeline
+from cutrepo import ui
 
 
 class Beat(ui.Motion):
@@ -28,25 +27,21 @@ class ProjectTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for obj, name, path in [(scene, 'ROOT', self.root), (scene, 'FILE', self.root/'scene.json'),
-                                (layers, 'STICKERS', self.root/'stickers')]:
-            context = patch.object(obj, name, path)
-            context.start()
-            self.addCleanup(context.stop)
+        self.store = scene.Store(self.root)
         self.edit = Timeline(10, 30)
         layer = layers.Layer('heart', 'Heart', Image.new('RGBA', (2, 2), 'red'),
                              position=(6, 6), start=1, end=2, motion=Beat())
-        self.stack = layers.Stack([layer], self.edit, (40, 24))
+        self.stack = layers.Stack([layer], self.edit, (40, 24), self.root)
         self.meta = dict(timeline=self.edit.data(), layers=self.stack.meta, canvas=[40, 24],
                          controls=[dict(id='fx.power', default=1, kind='slider', min=0, max=5,
                                         object=dict(id='fx', name='FX'))])
 
     def open(self):
         meta = self.meta.copy()
-        track = scene.read()[0]['timeline']
+        track = self.store.read()[0]['timeline']
         if track:
             meta['timeline'] = Timeline.from_data(track).data()
-        return Project(meta)
+        return Project(meta, store=self.store)
 
     def test_clone_export_and_delete_original(self):
         p = self.open()
@@ -85,8 +80,8 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(p.objects[clone.id].timing.start, 2)
         p.delete(clone.id)
         p.save()
-        self.assertEqual(scene.read()[0]['images'], [])
-        self.assertTrue((layers.STICKERS / (obj.id+'.png')).exists())
+        self.assertEqual(self.store.read()[0]['images'], [])
+        self.assertTrue((self.store.stickers / (obj.id+'.png')).exists())
 
     def test_legacy_conflict_and_validation(self):
         for filename, data in [('parameters.json', {'fx.power': 4}),

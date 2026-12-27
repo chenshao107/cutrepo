@@ -1,10 +1,25 @@
 """Silent, frame-addressable overlay video. Sample the same RGBA frames for both outputs."""
 from dataclasses import dataclass
-import math
+from itertools import islice
 from pathlib import Path
 from typing import Callable
 
 from PIL import Image
+
+
+def write_sheets(dest, index, grid, frames):
+    """Group consecutive preview tiles without retaining the whole animation."""
+    tiles = iter(frames)
+    for number, first in enumerate(tiles):
+        sheet = first
+        if grid > 1:
+            w, h = first.size
+            # Hover previews infer tile size from the grid, even on the last page.
+            sheet = Image.new('RGBA', (w*grid, h*grid))
+            sheet.paste(first, (0, 0))
+            for offset, tile in enumerate(islice(tiles, grid**2-1), 1):
+                sheet.paste(tile, (offset % grid * w, offset // grid * h))
+        sheet.save(dest.with_suffix(f'.{index}.{number}.webp'), lossless=True, method=1)
 
 
 @dataclass(frozen=True)
@@ -67,16 +82,13 @@ class VideoSource:
         meta = self.meta
         w, h, grid = meta['width'], meta['height'], meta['grid']
         count = meta['stop'] - meta['first']
+        def tiles(reader):
+            for i in range(count):
+                frame = self.frame(reader, meta['first']+i)
+                tile = frame.resize((w,h), Image.Resampling.LANCZOS)
+                if i == count//2:
+                    tile.save(dest.with_suffix(f'.{index}.png'))
+                yield tile
+
         with self.open() as reader:
-            for start in range(0, count, grid**2):
-                length = min(grid**2, count-start)
-                sheet = Image.new('RGBA', (w*grid, h*math.ceil(length/grid)))
-                for offset in range(length):
-                    i = start+offset
-                    frame = self.frame(reader, meta['first']+i)
-                    tile = frame.resize((w,h), Image.Resampling.LANCZOS)
-                    if i == count//2:
-                        tile.save(dest.with_suffix(f'.{index}.png'))
-                    sheet.paste(tile, (offset%grid*w, offset//grid*h))
-                sheet.save(dest.with_suffix(f'.{index}.{start//(grid**2)}.webp'),
-                           lossless=True, method=1)
+            write_sheets(dest, index, grid, tiles(reader))

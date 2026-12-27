@@ -20,6 +20,32 @@ def fetch(route):
         return json.load(response)
 
 
+def check_cold_animation(browser, url):
+    page = browser.new_page()
+    held = []
+    page.route('**/*.2.0.webp', lambda route: held.append(route))
+    page.goto(url)
+    page.wait_for_function('video.readyState >= 2')
+    # Jump past pre-roll, then play before the first sheet has arrived.
+    page.evaluate('video.currentTime = 1.125')
+    page.wait_for_function('!video.seeking && video.readyState >= 2')
+    assert held
+    page.evaluate('document.querySelector("#play").click()')
+    assert page.evaluate('video.paused')
+    held[0].continue_()
+    page.wait_for_function('!video.paused')
+    page.wait_for_function("""() => {
+        const c = document.querySelector('.sticker[data-layer=pulse] canvas');
+        const n = Number(c.dataset.frame);
+        return n >= 16 && n < 24 && c.getContext('2d').getImageData(0,0,1,1).data[0] === n;
+    }""", timeout=5000)
+    page.evaluate('video.pause(); video.currentTime = 1.125')
+    page.wait_for_selector('.sticker[data-layer=pulse] canvas[data-frame="3"]')
+    assert len(held) == 1
+    page.close()
+    print('PASS cold overlay start, playback across sheets and paused reverse seek')
+
+
 def check(browser, root):
     def run(command, *args):
         return subprocess.check_output([CLI, command, '--port', '18789', *args], text=True).strip()
@@ -55,7 +81,9 @@ def check(browser, root):
         "with ui.object('theme', 'Theme'):\n"
         "    level = ui.slider('level', 'Red', default=70, min=0, max=255)\n"
         "def tile(): return Image.new('RGB', (200, 200), (round(level.value), 0, 0))\n"
-        "ui.layer('card', 'Card', {0: Image.new('RGB',(200,200),'blue'), 1: tile}, z=4)\n")
+        "ui.layer('card', 'Card', {0: Image.new('RGB',(200,200),'blue'), 1: tile}, z=4)\n"
+        "ui.layer('pulse', 'Pulse', {i/24: Image.new('RGB',(8,8),(i,0,0)) for i in range(24)},"
+        " start=1, end=2, position=(30,30))\n")
     other = browser.new_page()
     other.goto(BASE)
     other.click('#open')
@@ -70,6 +98,7 @@ def check(browser, root):
     assert one['notes'][0]['text']=='Only A' and two['notes']==[]
     assert not (b/'.review/notes.json').exists()
     assert len(json.loads(run('list')))==2
+    check_cold_animation(browser, second)
     other.click('.layer-row[data-layer="take"]')
     other.evaluate('video.currentTime = 1')
     canvas = '.sticker[data-layer="take"] canvas[data-frame="30"]'

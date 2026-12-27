@@ -221,14 +221,24 @@ export function setupLayers({
     style.transform = "translate(-50%, -50%) rotate(" + v.rotation + "deg)";
     item.img.style.opacity = String(v.opacity);
   }
-  // One clock for the plate and all overlays. Fetch only the current and next
-  // sheet, even for a long take. Copies share the same browser image cache.
+  // Each active layer needs its whole lookahead resident. Otherwise repainting
+  // several sequences can evict and re-request one another's pending images.
   const sheets = new Map<string, HTMLImageElement>();
+  let sheetLimit = 8;
+  function windowSize(media: Media) {
+    // Old previews store one WebP per animation frame. Keep extra lookahead
+    // for small tiles, but don't queue a dozen full-resolution images.
+    const pixels = media.width * media.height * media.grid ** 2;
+    return clamp(Math.floor(2_097_152 / pixels), 2, 12);
+  }
   function sheet(url: string) {
     let image = sheets.get(url);
     if (!image) {
       image = new Image();
-      image.onload = paint;
+      image.onload = () => {
+        // Playback already repaints on every animation frame.
+        if (video.paused && sheets.get(url) === image) paint();
+      };
       image.onerror = () => {
         if (sheets.has(url)) $("png-message").textContent = "视频图层读取失败，请刷新工程";
       };
@@ -236,9 +246,7 @@ export function setupLayers({
     }
     sheets.delete(url);
     sheets.set(url, image);
-    // Keep room for two sheets per layer to avoid evicting in-flight images
-    // when many videos are visible at once.
-    if (sheets.size > Math.max(8, 2 * items.length)) sheets.delete(sheets.keys().next().value!);
+    if (sheets.size > sheetLimit) sheets.delete(sheets.keys().next().value!);
     return image;
   }
   function mediaTile(media: Media, index: number) {
@@ -252,27 +260,39 @@ export function setupLayers({
     const source = (frame: number) => (v.in_point ?? 0) + nativeFrame(item, frame) - v.start;
     const fetchTile = (tile: number) =>
       item.edits?.get(tile)?.image ?? sheet(item.prefix + "." + Math.floor(tile / count) + ".webp");
-    const [start, end] = item.spans[span];
-    if (f < start) {
-      // Warm up the first visible frame while the layer is still hidden.
-      if (start - f <= fps / 2) fetchTile(mediaTile(media, source(start)));
-      return;
-    }
-    const index = source(f);
-    const n = mediaTile(item.media, index);
+    const [start] = item.spans[span];
+    const horizon = f + Math.ceil(fps / 2);
+    if (start > horizon) return;
+    const frame = Math.max(start, f);
+    const index = source(frame);
+    const n = mediaTile(media, index);
     const image = fetchTile(n);
-    // At a cut the next sheet can be earlier in the file, or skip many cues.
-    // A held cue can also straddle a cut, so check this before skipping a redraw.
-    const chunk = Math.floor(n / count);
-    const next = cues ? cues[n + 1] : first + (chunk + 1) * count;
-    if (next != null && next - index < end - f) {
-      fetchTile((chunk + 1) * count);
-    } else if (item.spans[span + 1]) {
-      fetchTile(mediaTile(media, source(item.spans[span + 1][0])));
+    // Prefetch in output order, including before the first visible frame.
+    // A cut may reverse the source order or skip over many pages.
+    const limit = windowSize(media);
+    let offset = frame - index, upcoming = n;
+    for (let i = 1; i < limit; i++) {
+      const next = (Math.floor(upcoming / count) + 1) * count;
+      const cue = cues ? cues[next] : first + next;
+      let at = cue == null ? Infinity : offset + cue;
+      if (at < item.spans[span][1]) {
+        upcoming = next;
+      } else {
+        span++;
+        if (!item.spans[span]) break;
+        at = item.spans[span][0];
+        const head = source(at);
+        offset = at - head;
+        upcoming = mediaTile(media, head);
+      }
+      // Always warm the next page, even across a long hold.
+      if (i > 1 && at > horizon) break;
+      fetchTile(upcoming);
     }
+    if (f < start) return;
     // Do not expose the plate while waiting for a new overlay after a seek.
-    if ((item.drawn === n && item.displayed === image) || !image.complete || !image.naturalWidth)
-      return;
+    if (!image.complete) return image;
+    if ((item.drawn === n && item.displayed === image) || !image.naturalWidth) return;
     const ctx = item.img.getContext("2d")!;
     ctx.globalCompositeOperation = "copy";
     const tile = n % count;
@@ -290,6 +310,32 @@ export function setupLayers({
     item.drawn = n;
     item.displayed = image;
     item.img.dataset.frame = String(cues ? cues[n] : index);
+  }
+
+  // A seek directly into an animation skips its pre-roll. Wait only for the
+  // visible frame, never the whole sequence or an unresponsive preview server.
+  async function play() {
+    if (video.ended) seek(0);
+    const frame = now(), tracks = items;
+    const pending = new Set<HTMLImageElement>();
+    for (const item of tracks) {
+      if (item.kind === "audio" || !item.media) continue;
+      const v = visualStyle(item);
+      if (!v.visible) continue;
+      const span = item.spans.findIndex(([a, b]) => a <= frame && frame < b);
+      if (span < 0) continue;
+      const image = paintMedia(item, frame, v, span);
+      if (image) pending.add(image);
+    }
+    if (pending.size) {
+      await Promise.race([
+        Promise.allSettled(Array.from(pending, (image) => image.decode())),
+        new Promise((resolve) => setTimeout(resolve, 350)),
+      ]);
+      if (tracks !== items || now() !== frame || !video.paused) return;
+      paint();
+    }
+    return sound.play();
   }
 
   // Projected cue intervals are shared by the source editor, frame list and thin tracks.
@@ -992,7 +1038,7 @@ export function setupLayers({
     if (item.kind !== "audio" || !item.spans.length || !controls.canPlay()) return;
     video.pause();
     seek(item.spans[0][0] / fps);
-    sound.play();
+    play();
   });
   $("layer-lock", "button").onclick = withSelection((_, v) => edit({ locked: !v.locked }));
   $("layer-reset", "button").onclick = withSelection((item) => edit(item.defaults));
@@ -1179,6 +1225,9 @@ export function setupLayers({
     version = s.version;
     audioClock = m.audioClock;
     geometry = m.timeline;
+    sheetLimit = 8 + m.layers.reduce(
+      (sum, layer) => sum + (layer.media ? windowSize(layer.media) : 0), 0,
+    );
     [W, H] = m.canvas || m.size;
     fps = m.fps;
     total = 0;
@@ -1441,7 +1490,7 @@ export function setupLayers({
     }
   });
   return {
-    play: sound.play,
+    play,
     load,
     status,
     block,

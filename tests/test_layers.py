@@ -81,6 +81,28 @@ class LayerTest(unittest.TestCase):
         np.testing.assert_array_equal(moved[2, 2], [0,0,0])
         np.testing.assert_array_equal(moved[2, 12], [0,0,255])
 
+    def test_animation_sheets_keep_source_cues_and_partial_last_page(self):
+        # The first output span crosses a sheet boundary before jumping backwards.
+        cues = [i for i in range(20) if i not in (2, 12)]
+        def tile(i):
+            return Image.new('RGBA', (8, 6), (i, 31, 52, 220))
+        anim = Layer('lens', 'Lens', {i/10: lambda i=i: tile(i) for i in cues})
+        self.stack = Stack([anim], self.edit, self.source.size, Path.cwd())
+        media = self.stack.meta[0]['media']
+        self.assertEqual(media['cues'], cues)
+        self.assertEqual(media['grid'], 4)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.stack.assets(root/'42.mp4')
+            self.assertEqual(len(list(root.glob('*.webp'))), 2)
+            for i, cue in enumerate(cues):
+                with Image.open(root/f'42.0.{i//16}.webp') as sheet:
+                    self.assertEqual(sheet.size, (32, 24))
+                    self.assertEqual(sheet.getpixel((i%4*8, i%16//4*6)), tile(cue).getpixel((0,0)))
+        get = self.frame()
+        for out, cue in [(2, 11), (8, 18), (9, 19), (10, 0), (12, 1)]:
+            self.assertEqual(get(out/10)[10, 16, 0], round(cue*220/255))
+
     def test_live_cue_and_invalid_sequences(self):
         image = Image.new('RGBA', (10, 6), 'red')
         layer = Layer('card', 'Card', {0: lambda: image})

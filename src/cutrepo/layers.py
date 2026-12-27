@@ -10,7 +10,7 @@ from io import BytesIO
 from PIL import Image
 
 from . import locations, ui
-from .video import Video, VideoSource
+from .video import Video, VideoSource, write_sheets
 from .documents import SourceCue, SourceSequence
 
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
@@ -127,7 +127,12 @@ class ImageSequence:
         for i, image in enumerate(self.images[1:], 1):
             if not callable(image) and not isinstance(image, SourceCue):
                 self.image(i)
-        self.meta = dict(first=0, stop=duration, cues=cues, grid=1,
+        # Batch fast animations, keeping editable cues independent and sheets
+        # at most 2048 px on either axis. The source cue times stay unchanged.
+        grid = 1
+        if not sequence and not fields and len(cues) >= 8 and cues[-1] <= len(cues)*fps/6:
+            grid = max(1, min(4, 2048 // max(self.size)))
+        self.meta = dict(first=0, stop=duration, cues=cues, grid=grid,
                          width=self.size[0], height=self.size[1],
                          live=bool(fields) or any(callable(im) for im in self.images))
         if fields:
@@ -154,12 +159,16 @@ class ImageSequence:
         return image if image.mode == "RGBA" else image.convert("RGBA")
 
     def assets(self, dest, index):
+        def tiles():
+            nonlocal thumb
+            for i in range(len(self.images)):
+                im = self.image(i).convert("RGBA")
+                if thumb is None or (not thumb.getbbox() and im.getbbox()):
+                    thumb = im
+                yield im
+
         thumb = None
-        for i in range(len(self.images)):
-            im = self.image(i).convert("RGBA")
-            if thumb is None or (not thumb.getbbox() and im.getbbox()):
-                thumb = im
-            im.save(dest.with_suffix(f".{index}.{i}.webp"), lossless=True, method=1)
+        write_sheets(dest, index, self.meta['grid'], tiles())
         thumb.thumbnail((160, 160))
         thumb.save(dest.with_suffix(f".{index}.png"))
 

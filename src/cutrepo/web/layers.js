@@ -197,6 +197,27 @@ function setupLayers({ video, seek, current, controls, changed }) {
         v.locked || blocked || !editing ? "none" : "auto";
     }
   }
+  function toggles(eye, lock, v, name) {
+    const target = name ? " · " + name : "";
+    iconButton(
+      eye,
+      v.visible ? "eye" : "eye-off",
+      "显示图层" + target,
+      (v.locked ? "请先解锁图层" : v.visible ? "隐藏图层" : "显示图层") +
+        target,
+      v.visible,
+    );
+    iconButton(
+      lock,
+      v.locked ? "lock" : "unlock",
+      "锁定图层" + target,
+      (v.locked ? "解锁图层" : "锁定图层") + target,
+      v.locked,
+    );
+    eye.disabled = blocked || v.locked;
+    lock.disabled = blocked;
+  }
+
   function layout() {
     const sorted = order();
     sorted.forEach((item, i) => {
@@ -204,22 +225,24 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const style = item.box.style;
       style.zIndex = i + 1;
       if (!item.animated) position(item, v);
-      item.lane.style.order = item.row.style.order = -i;
+      item.lane.style.order = item.group.style.order = -i;
+      toggles(item.eye, item.lock, v, item.name);
       item.row.setAttribute("aria-pressed", selection === item.id);
       item.row.classList.toggle("modified", !same(v, saved[item.id]));
       item.lane.classList.toggle("chosen", selection === item.id);
       item.lane.classList.toggle("dim", !v.visible);
       item.spans = spans(item);
-      item.label.textContent =
-        (item.media ? "视频 · " : "") +
-        (v.locked ? "锁定 · " : "") +
-        (!v.visible ? "隐藏 · " : "") +
-        (item.spans.length
-          ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
-            " · " +
-            ((v.end - v.start) / fps).toFixed(2) +
-            "s"
-          : "不在成片中");
+      item.label.textContent = item.spans.length
+        ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
+          " · " +
+          ((v.end - v.start) / fps).toFixed(2) +
+          "s"
+        : "不在成片中";
+      item.row.title =
+        item.name +
+        (item.media ? " · 视频" : " · 图片") +
+        " · " +
+        item.label.textContent;
       const key = JSON.stringify(item.spans);
       if (key === item.last) return;
       item.last = key;
@@ -344,9 +367,11 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (!item) return;
     const v = values[item.id];
     $("layer-title").textContent = item.name;
-    $("layer-reset").textContent = item.imported
-      ? "恢复导入设置"
-      : "恢复脚本默认值";
+    iconButton(
+      $("layer-reset"),
+      "restore",
+      item.imported ? "恢复导入设置" : "恢复脚本默认值",
+    );
     $("duplicate-layer").disabled = $("remove-png").disabled =
       dirty() || blocked;
     $("media-panel").hidden = !item.media;
@@ -365,12 +390,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       " FPS" +
       (item.animated ? " · Python 动画" : "");
     $("layer-props").disabled = v.locked || blocked;
-    $("layer-lock").setAttribute("aria-pressed", v.locked);
-    $("layer-lock").textContent = v.locked ? "已锁定" : "锁定图层";
-    $("layer-visible").setAttribute("aria-pressed", v.visible);
-    $("layer-visible").textContent = v.visible ? "显示" : "已隐藏";
-    $("layer-visible").disabled = blocked || v.locked;
-    $("layer-lock").disabled = blocked;
+    toggles($("layer-visible"), $("layer-lock"), v);
     $("layer-locate").disabled = !item.spans.length;
     $("layer-locate").textContent = item.spans.length
       ? "定位 " + (item.spans[0][0] / fps).toFixed(2) + "s"
@@ -393,14 +413,14 @@ function setupLayers({ video, seek, current, controls, changed }) {
       mode = controls.mode();
     let count = 0;
     for (const item of items) {
-      item.row.hidden =
+      item.group.hidden =
         mode !== "all" &&
         !item.spans.some(([a, b]) =>
           mode === "frame"
             ? a <= now() && now() < b
             : a < end * fps && b > start * fps,
         );
-      if (!item.row.hidden) count++;
+      if (!item.group.hidden) count++;
     }
     if (count) $("empty").hidden = true;
     $("layer-count").textContent = count + " / " + items.length;
@@ -441,12 +461,12 @@ function setupLayers({ video, seek, current, controls, changed }) {
     redo.length = 0;
     $("layer-message").textContent = "";
   }
-  function edit(patch) {
-    if (blocked || !selection || drag) return;
-    const v = values[selection];
+  function edit(patch, id = selection) {
+    if (blocked || !id || drag) return;
+    const v = values[id];
     if (v.locked && patch.locked !== false) return;
     const old = values;
-    values = { ...values, [selection]: { ...v, ...patch } };
+    values = { ...values, [id]: { ...v, ...patch } };
     record(old);
     refresh();
   }
@@ -691,13 +711,21 @@ function setupLayers({ video, seek, current, controls, changed }) {
     overlay.replaceChildren();
     items = (m.layers || []).map((info, index) => {
       const item = { ...info, index };
-      const row = (item.row = el("button", "layer-row", list));
+      const group = (item.group = el("div", "layer-item", list));
+      const row = (item.row = el("button", "layer-row", group));
       row.dataset.layer = info.id;
       const thumb = el("img", "", row);
       thumb.alt = "";
-      const desc = el("div", "", row);
+      const desc = el("span", "", row);
       el("strong", "", desc).textContent = info.name;
       item.label = el("small", "", desc);
+      // Quick toggles preserve the inspector selection and playhead.
+      item.eye = el("button", "quick-eye", group);
+      item.lock = el("button", "quick-lock", group);
+      item.eye.onclick = () =>
+        edit({ visible: !values[item.id].visible }, item.id);
+      item.lock.onclick = () =>
+        edit({ locked: !values[item.id].locked }, item.id);
       const box = (item.box = el("div", "sticker", overlay));
       box.dataset.layer = info.id;
       item.prefix = "./" + s.version + "." + info.index;
@@ -734,7 +762,10 @@ function setupLayers({ video, seek, current, controls, changed }) {
     $("tools").hidden = $("hierarchy").hidden =
       !m.controls.length && !items.length;
     if (!selected()) selection = null;
-    $("layer-library").hidden = $("layer-tracks").hidden = !items.length;
+    $("layer-tools").hidden =
+      $("layer-library").hidden =
+      $("layer-tracks").hidden =
+        !items.length;
     accept(s);
     fit();
   }
@@ -743,6 +774,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (next !== blocked) {
       blocked = next;
       $("layer-list").inert = lanes.inert = blocked;
+      for (const item of items)
+        toggles(item.eye, item.lock, values[item.id], item.name);
       panel();
       paint();
     }

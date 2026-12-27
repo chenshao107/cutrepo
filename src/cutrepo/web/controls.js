@@ -196,7 +196,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     el("no-selection").hidden = !!obj;
     inspector.hidden = !obj;
     el("pin").hidden = !obj;
-    el("pin").textContent = pinned ? "已锁定" : "锁定";
+    el("pin").title = pinned ? "取消固定属性面板" : "固定属性面板";
     el("pin").setAttribute("aria-pressed", pinned);
     for (const item of objects.values()) {
       item.row.setAttribute("aria-pressed", item.id === id);

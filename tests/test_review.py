@@ -30,6 +30,30 @@ def check_layers(root, page):
     page.wait_for_selector(score+':visible')
     assert page.locator(score+' img').evaluate('im=>im.naturalWidth') == 156
     assert prop('x') == 469
+    assert page.locator('button.icon').evaluate_all("""buttons => buttons.every(
+        b => b.title && b.getAttribute('aria-label') && b.querySelector('svg path')?.getAttribute('d')
+    )""")
+    page.click('#mute')
+    page.wait_for_selector('#mute[data-icon="muted"][aria-pressed="true"]')
+    page.click('#mute')
+    page.wait_for_selector('#mute[data-icon="volume"][aria-pressed="false"]')
+    row = page.locator('.layer-item:has([data-layer="score"])')
+    eye, lock = row.locator('.quick-eye'), row.locator('.quick-lock')
+    eye.click()
+    assert not page.locator(score).is_visible()
+    assert eye.get_attribute('data-icon') == page.get_attribute('#layer-visible','data-icon') == 'eye-off'
+    page.click('#layer-undo')
+    assert eye.get_attribute('data-icon') == 'eye' and page.locator(score).is_visible()
+    lock.click()
+    assert eye.is_disabled() and page.get_attribute('#layer-lock','data-icon') == 'lock'
+    page.click('#layer-lock')
+    assert lock.get_attribute('data-icon') == 'unlock' and eye.is_enabled()
+    time_before = page.evaluate('video.currentTime')
+    page.click('.layer-item:has([data-layer="sparks"]) .quick-eye')
+    assert page.evaluate('video.currentTime') == time_before
+    assert page.get_attribute('.layer-row[data-layer="score"]','aria-pressed') == 'true'
+    page.click('#layer-discard')
+    print('PASS accessible icons, synced layer toggles and unchanged playhead')
     drag(score,-36,18)
     assert prop('x') < 440 and prop('y') > 125
     page.keyboard.press('Control+z')

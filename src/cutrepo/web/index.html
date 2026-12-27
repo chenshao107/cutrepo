@@ -125,9 +125,6 @@
     .primary:hover {
       background: #77e3b6;
     }
-    #play {
-      width: 44px;
-    }
     time {
       color: var(--mint);
       font-size: 14px;
@@ -326,13 +323,13 @@
           <div id="overlay"></div>
           <span id="badge" hidden>单帧试调</span>
         </div>
-        <nav>
-          <button id="play" class="primary" title="空格">▶</button
-          ><button id="prev" title="上一帧">❮</button
-          ><button id="next" title="下一帧">❯</button> <time id="clock"></time
-          ><small id="total"></small
-          ><button class="right" id="mute">静音</button
-          ><button id="full">全屏</button>
+        <nav aria-label="播放控制">
+          <button id="play" class="primary" data-icon="play" title="播放 · 空格">播放</button>
+          <button id="prev" data-icon="prev" title="上一帧 · ←">上一帧</button>
+          <button id="next" data-icon="next" title="下一帧 · →">下一帧</button>
+          <span class="timecode"><time id="clock"></time> <small id="total"></small></span>
+          <button class="right" id="mute" data-icon="volume" aria-pressed="false">静音</button>
+          <button id="full" data-icon="full">全屏</button>
         </nav>
         <div class="timeline">
           <div id="ruler" title="单击定位，拖动选段">
@@ -351,19 +348,18 @@
           </div>
           <div id="layer-tracks" hidden>
             <div id="lanes"></div>
-            <div class="row layer-bar">
-              <small>叠加轨</small>
-              <button id="magnet" aria-pressed="true" title="吸附播放头、切点和图层边缘。按 Alt 暂停">吸附</button>
-              <span class="right"></span>
-              <button id="layer-undo" title="Ctrl+Z">撤销</button>
-              <button id="layer-redo" title="Ctrl+Shift+Z">重做</button>
-            </div>
           </div>
-          <div class="toolbar">
-            <button id="markIn">I　入点</button
-            ><button id="markOut">O　出点</button
-            ><button id="loop">循环选段</button><button id="reset">全片</button
-            ><small class="right" id="spec"></small>
+          <div class="toolbar" id="range-tools">
+            <button id="markIn" data-icon="mark-in" title="设置入点 · I">入点</button>
+            <button id="markOut" data-icon="mark-out" title="设置出点 · O">出点</button>
+            <button id="loop" data-icon="loop" aria-pressed="false">循环选段</button>
+            <button id="reset" data-icon="range" title="选择全片">全片</button>
+            <div id="layer-tools" role="group" aria-label="叠加轨" hidden>
+              <button id="magnet" data-icon="magnet" aria-pressed="true" title="吸附播放头、切点和图层边缘 · 按住 Alt 暂停">吸附</button>
+              <button id="layer-undo" data-icon="undo" title="撤销图层调整 · Ctrl+Z">撤销图层调整</button>
+              <button id="layer-redo" data-icon="redo" title="重做图层调整 · Ctrl+Shift+Z">重做图层调整</button>
+            </div>
+            <small class="right" id="spec"></small>
           </div>
         </div>
       </div>
@@ -373,16 +369,17 @@
         </summary>
         <div id="segments"></div>
         <div class="toolbar">
-          <button id="split">按播放头切开</button>
+          <button id="split" data-icon="split">按播放头切开</button>
           <button id="remove-range">删除选区</button>
           <button id="keep-range">仅留选区</button>
-          <button id="undo-cut">撤销</button>
-          <button id="original">恢复原片</button>
-        </div>
-        <div class="toolbar">
-          <button id="left">前移</button><button id="right">后移</button>
-          <button id="duplicate">复制</button
-          ><button id="remove-clip">删除片段</button>
+          <button id="undo-cut" data-icon="undo">撤销剪辑</button>
+          <button id="original" data-icon="restore">恢复原片</button>
+          <div role="group" aria-label="选中片段">
+            <button id="left" data-icon="left">前移片段</button>
+            <button id="right" data-icon="right">后移片段</button>
+            <button id="duplicate" data-icon="copy">复制片段</button>
+            <button id="remove-clip" data-icon="trash">删除片段</button>
+          </div>
         </div>
         <form id="cut-fields">
           <fieldset id="trim-fields">
@@ -410,19 +407,19 @@
       <div id="tools" hidden>
         <div class="row">
           <small>INSPECTOR</small>
-          <button id="pin" class="right" aria-pressed="false" hidden>
-            锁定
+          <button id="pin" data-icon="pin" class="right" aria-pressed="false" hidden>
+            固定属性面板
           </button>
         </div>
         <div id="layer-inspector" hidden>
           <div class="row">
             <h2 id="layer-title"></h2>
-            <button id="layer-close" class="right" aria-label="取消选择图层">×</button>
+            <button id="layer-close" data-icon="close" class="right" aria-label="取消选择图层">×</button>
           </div>
           <div class="row layer-bar">
             <button id="layer-locate" class="jump">定位</button>
-            <button id="layer-visible" aria-pressed="true">显示</button>
-            <button id="layer-lock" aria-pressed="false">锁定图层</button>
+            <button id="layer-visible" data-icon="eye" aria-pressed="true">显示图层</button>
+            <button id="layer-lock" data-icon="unlock" aria-pressed="false">锁定图层</button>
           </div>
           <fieldset id="layer-props">
             <div class="layer-grid">
@@ -433,9 +430,12 @@
             </div>
             <label class="alpha-row">透明度<input type="range" data-prop="opacity" min="0" max="100" /><output id="alpha-value"></output></label>
             <div class="row layer-bar">
-              <button id="center-layer">居中</button>
-              <button id="raise">上移一层</button>
-              <button id="lower">下移一层</button>
+              <button id="center-layer" data-icon="center">居中</button>
+              <button id="raise" data-icon="raise">上移一层</button>
+              <button id="lower" data-icon="lower">下移一层</button>
+              <button id="layer-reset" class="right" data-icon="restore">恢复脚本默认值</button>
+              <button id="duplicate-layer" data-icon="copy">复制图层</button>
+              <button id="remove-png" data-icon="trash">移除图层</button>
             </div>
             <section id="motion-panel" hidden></section>
             <h3 id="layer-anchor"></h3>
@@ -450,11 +450,6 @@
                 <label>素材出帧（不含）<input id="media-out" type="number" readonly></label>
               </div>
             </section>
-            <div class="row layer-bar">
-              <button id="layer-reset">恢复脚本默认值</button>
-              <button id="duplicate-layer">复制图层</button>
-              <button id="remove-png">移除图层</button>
-            </div>
           </fieldset>
         </div>
         <div id="layer-commit" hidden>
@@ -467,13 +462,13 @@
         <div id="inspector" hidden>
           <div class="row">
             <h2 id="object-title"></h2>
-            <button id="close-object" class="right" aria-label="取消选择">
+            <button id="close-object" data-icon="close" class="right" aria-label="取消选择">
               ×
             </button>
           </div>
           <div class="row">
             <button class="jump" id="locate"></button>
-            <button id="defaults" class="right">恢复本对象默认值</button>
+            <button id="defaults" data-icon="restore" class="right">恢复本对象默认值</button>
           </div>
           <div id="groups"></div>
         </div>
@@ -516,6 +511,66 @@
   <script>
     const $ = (id) => document.getElementById(id),
       v = $("video");
+    // Shared 24 px SVG paths. No fonts, network requests or user markup.
+    const glyphs = {
+      eye: "M2 12Q6 4 12 4T22 12Q18 20 12 20T2 12Z M15.5 12a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0",
+      "eye-off": "M3 3l18 18M9 4.5C14 3 19 6 22 12q-1 2.5-3.5 4.5M5.5 7.5Q3 10 2 12q6 11 15 6.5M9.5 9.5a3.5 3.5 0 0 0 5 5",
+      lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3M12 14v3",
+      unlock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0M12 14v3",
+      play: "M6 4l13 8-13 8Z",
+      pause: "M6 4h3v16H6z M15 4h3v16h-3z",
+      prev: "M5 5v14 M19 5 9 12l10 7z",
+      next: "M19 5v14 M5 5l10 7-10 7z",
+      volume: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q6 7 0 14",
+      muted: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6m0-6-6 6",
+      full: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
+      "mark-in": "M11 3H6v18h5 M10 12h11",
+      "mark-out": "M13 3h5v18h-5 M3 12h11",
+      range: "M8 4H3v16h5 M16 4h5v16h-5 M7 12h10",
+      loop: "M3 11V9q0-3 3-3h14l-3-3 M20 6l-3 3 M21 13v2q0 3-3 3H4l3 3 M4 18l3-3",
+      magnet: "M4 3v10a8 8 0 0 0 16 0V3h-5v10a3 3 0 0 1-6 0V3z M4 8h5m6 0h5",
+      undo: "M8 4 3 9l5 5 M4 9h10a7 7 0 0 1 7 7v3",
+      redo: "M16 4l5 5-5 5 M20 9H10a7 7 0 0 0-7 7v3",
+      restore: "M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l3 2",
+      split: "M9 6a3 3 0 1 1-6 0a3 3 0 1 1 6 0 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0 M8.5 8 21 20 M8.5 16 21 4",
+      left: "M21 12H3l7-7 M3 12l7 7",
+      right: "M3 12h18l-7-7 M21 12l-7 7",
+      copy: "M9 9h12v12H9z M5 15H3V3h12v2",
+      trash: "M3 6h18M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7m4-7v7",
+      center: "M5 5h14v14H5z M12 2v6m0 8v6 M2 12h6m8 0h6 M12 12h.01",
+      raise: "M5 4h14M12 21V8l-6 6m6-6 6 6",
+      lower: "M5 20h14M12 3v13l-6-6m6 6 6-6",
+      pin: "M14 3l7 7-2 1-4 4-1 4-9-9 4-1 4-4z M10 14l-7 7",
+      close: "M6 6l12 12 M6 18 18 6",
+    };
+    function iconButton(button, name, label, title = label, pressed) {
+      let path = button.querySelector("svg path");
+      if (!path) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        path = document.createElementNS(svg.namespaceURI, "path");
+        svg.append(path);
+        button.replaceChildren(svg);
+        button.classList.add("icon");
+      } else if (
+        button.dataset.icon === name &&
+        button.title === title &&
+        button.getAttribute("aria-label") === label &&
+        (pressed === undefined || button.getAttribute("aria-pressed") === String(pressed))
+      ) {
+        return;
+      }
+      button.dataset.icon = name;
+      path.setAttribute("d", glyphs[name]);
+      button.setAttribute("aria-label", label);
+      button.title = title;
+      if (pressed !== undefined) button.setAttribute("aria-pressed", pressed);
+    }
+    for (const button of document.querySelectorAll("button[data-icon]")) {
+      const label = button.getAttribute("aria-label") || button.textContent.trim();
+      iconButton(button, button.dataset.icon, label, button.title || label);
+    }
     let ver = "",
       D = 0,
       F = 24,
@@ -619,11 +674,11 @@
     $("play").onclick = toggle;
     v.onclick = toggle;
     v.onplay = () => {
-      $("play").textContent = "Ⅱ";
+      iconButton($("play"), "pause", "暂停", "暂停 · 空格");
       tick();
     };
     v.onpause = () => {
-      $("play").textContent = "▶";
+      iconButton($("play"), "play", "播放", "播放 · 空格");
       draw();
     };
     function tick() {
@@ -642,7 +697,10 @@
     v.ontimeupdate = draw;
     $("mute").onclick = () => {
       v.muted = !v.muted;
-      $("mute").textContent = v.muted ? "打开声音" : "静音";
+    };
+    v.onvolumechange = () => {
+      iconButton($("mute"), v.muted ? "muted" : "volume", "静音",
+                 v.muted ? "取消静音" : "静音", v.muted);
     };
     $("full").onclick = () => $("stage").requestFullscreen();
     function step(n) {
@@ -669,7 +727,8 @@
     $("loop").onclick = () => {
       if (!controls.canPlay()) return;
       loop = !loop;
-      $("loop").classList.toggle("primary", loop);
+      $("loop").setAttribute("aria-pressed", loop);
+      $("loop").title = loop ? "停止循环" : "循环选段";
       if (loop) {
         seek(a);
         v.play();

@@ -94,54 +94,84 @@
   margin-top: 14px;
   border-top: 1px solid var(--line);
 }
-.layer-row {
+.layer-item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  text-align: left;
-  padding: 7px;
-  background: transparent;
   border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 2px 3px;
 }
-.layer-row img {
-  width: 36px;
-  height: 36px;
-  object-fit: contain;
-  background: #101114;
-  border-radius: 7px;
-  padding: 3px;
+.layer-item:hover {
+  background: #22252c;
 }
-.layer-row strong {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.layer-row small {
-  display: block;
-  margin-top: 4px;
-  font: 11px system-ui;
-  color: #959baa;
-}
-.layer-row.active img {
-  box-shadow: 0 0 0 1px var(--mint);
-}
-.layer-row.modified strong:after {
-  content: " •";
-  color: #ffbf78;
-}
-.layer-row[aria-pressed="true"],
-.layer-bar button[aria-pressed="true"] {
+.layer-item:has(.layer-row[aria-pressed="true"]) {
   color: var(--mint);
   border-color: #477665;
   background: #20352f;
 }
+.layer-row {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  padding: 5px 3px;
+  background: transparent;
+  border: none;
+}
+.layer-row:hover {
+  background: transparent;
+  color: var(--mint);
+}
+.layer-row img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  background: #101114;
+  border-radius: 6px;
+  padding: 2px;
+}
+.layer-row span {
+  min-width: 0;
+}
+.layer-row strong,
+.layer-row small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.layer-row small {
+  margin-top: 3px;
+  font: 11px system-ui;
+  color: #a5acb7;
+}
+.layer-row.active img {
+  box-shadow: 0 0 0 1px var(--mint);
+}
+.layer-row.modified strong:before {
+  content: "• ";
+  color: #ffbf78;
+}
+.layer-item:has(.quick-eye[aria-pressed="false"]) .layer-row {
+  opacity: 0.62;
+}
+.layer-item button.icon {
+  width: 27px;
+  height: 32px;
+  color: #aab2bf;
+}
+.layer-item button.icon svg {
+  width: 16px;
+  height: 16px;
+}
+.layer-item .quick-lock[aria-pressed="true"] {
+  color: var(--mint);
+}
 #layer-inspector h2 {
   margin: 12px 0;
-}
-#layer-close {
-  font-size: 19px;
-  padding: 0 6px;
-  background: none;
-  border: none;
 }
 #layer-props {
   border: none;
@@ -292,8 +322,8 @@
     flex-direction: row;
     overflow: auto;
   }
-  .layer-row {
-    min-width: 145px;
+  .layer-item {
+    flex: 0 0 220px;
   }
   #layer-library h3 {
     margin: 6px 0;

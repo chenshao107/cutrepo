@@ -435,6 +435,7 @@
               <button id="raise">上移一层</button>
               <button id="lower">下移一层</button>
             </div>
+            <section id="motion-panel" hidden></section>
             <h3 id="layer-anchor"></h3>
             <div class="layer-grid">
               <label>入帧<input type="number" min="0" data-prop="start" /></label>
@@ -442,7 +443,8 @@
             </div>
             <div class="row layer-bar">
               <button id="layer-reset">恢复脚本默认值</button>
-              <button id="remove-png" hidden>移除贴图</button>
+              <button id="duplicate-layer">复制图层</button>
+              <button id="remove-png">移除图层</button>
             </div>
           </fieldset>
         </div>
@@ -724,7 +726,7 @@
     };
     $("copy").onclick = async () => {
       const s =
-        "main.py · " +
+        "main.py · " + cuts.clipAt(v.currentTime) + " · " +
         (state().object ? state().object + " · " : "") +
         range(a, b) +
         " · " +

@@ -61,7 +61,7 @@ def check_layers(root, page):
     version = page.evaluate("video.src")
     page.click('#layer-save')
     page.wait_for_selector('#layer-commit',state='hidden')
-    assert json.loads((root/'layers.json').read_text()) == {'score':{'x':1}}
+    assert json.loads((root/'scene.json').read_text())['overrides'] == {'score':{'x':1}}
     assert page.evaluate('video.src') == version
     page.reload()
     page.wait_for_function('video.readyState >= 2')
@@ -72,15 +72,15 @@ def check_layers(root, page):
     page.click('#layer-reset')
     page.click('#layer-save')
     page.wait_for_selector('#layer-commit',state='hidden')
-    assert json.loads((root/'layers.json').read_text()) == {}
+    assert json.loads((root/'scene.json').read_text())['overrides'] == {}
     page.click('#layer-close')
     page.click('#reset')
     # Native imports stay local, have independent timing, and render into exports.
     page.select_option('#png-anchor', 'output')
     page.set_input_files('#png-file',root/'assets/score.png')
     page.wait_for_selector('#remove-png:visible')
-    catalog = root/'stickers/index.json'
-    entry, = json.loads(catalog.read_text())
+    catalog = root/'scene.json'
+    entry, = json.loads(catalog.read_text())['images']
     assert entry['anchor']=='output' and entry['defaults']['start']==0
     page.wait_for_selector('.sticker[data-layer^="png_"]:visible')
     assert prop('end') == 72
@@ -95,7 +95,7 @@ def check_layers(root, page):
     page.once('dialog', lambda d:d.accept())
     page.click('#remove-png')
     page.wait_for_selector('.layer-row[data-layer^="png_"]',state='detached')
-    assert json.loads(catalog.read_text())==[]
+    assert json.loads(catalog.read_text())['images']==[]
     page.click('.layer-row[data-layer="sparks"]')
     spark = page.locator('.sticker[data-layer="sparks"]')
     first = spark.evaluate('el=>el.style.transform')
@@ -105,6 +105,43 @@ def check_layers(root, page):
     page.keyboard.press('Alt+ArrowRight')
     assert prop('x') == 581 and spark.evaluate('el=>el.style.transform') == second
     page.click('#layer-discard')
+    # The browser creates an instance, then an independent Python process edits it.
+    page.click('#duplicate-layer')
+    page.wait_for_selector('.layer-row[data-layer^="layer_"]')
+    clone = page.locator('.layer-row[data-layer^="layer_"]').get_attribute('data-layer')
+    slider = page.locator('[data-motion="strength"]')
+    assert slider.input_value() == '12'
+    page.keyboard.press('Alt+ArrowRight')
+    assert prop('x') == 581
+    item = page.locator(f'.sticker[data-layer="{clone}"]')
+    width = item.evaluate('el=>el.style.width')
+    slider.fill('32')
+    page.wait_for_function("""([id,w])=>document.querySelector('.sticker[data-layer="'+id+'"]').style.width!==w""",
+                           arg=[clone,width])
+    page.click('#layer-save')
+    page.wait_for_selector('#layer-commit',state='hidden')
+    subprocess.run([str(Path('.venv/bin/python').absolute()),'-c',f"""
+from project import Project
+p=Project.open()
+a,b=p.objects['sparks'],p.objects['{clone}']
+assert (a.transform.x,a.motion.strength)==(580,12)
+assert (b.transform.x,b.motion.strength)==(581,32)
+b.motion.strength=45
+b.transform.x=655
+p.save()
+"""],check=True,cwd=root)
+    page.wait_for_function("""()=>document.querySelector('[data-motion="strength"]').value==='45'""")
+    assert prop('x') == 655 and page.evaluate('video.src') == version
+    page.reload()
+    page.wait_for_function('video.readyState>=2')
+    page.click(f'.layer-row[data-layer="{clone}"]')
+    assert slider.input_value() == '45' and prop('x') == 655
+    page.once('dialog', lambda d:d.accept())
+    page.click('#remove-png')
+    page.wait_for_selector('.layer-row[data-layer^="layer_"]',state='detached')
+    page.click('.layer-row[data-layer="sparks"]')
+    assert slider.input_value() == '12' and prop('x') == 580
+    print('PASS copy, live component preview, Agent edit, reload and delete')
     page.click('#layer-close')
     page.click('#reset')
     print('PASS Python motion with manual adjustments')
@@ -185,14 +222,14 @@ def check(root, browser):
     page.wait_for_timeout(300)
     if os.getenv("REVIEW_SCREENSHOT"):
         page.screenshot(path=os.environ["REVIEW_SCREENSHOT"])
-    assert not (root / 'parameters.json').exists()
+    assert not json.loads((root/'scene.json').read_text())['parameters']
     page.click('#discard')
     assert power.input_value() == '60'
     assert not page.locator('#still').is_visible()
     power.fill('85')
     page.click('#apply')
     page.wait_for_function("video.readyState>=2 && !document.querySelector('#groups').inert && document.querySelector('#still').hidden")
-    assert json.loads((root / 'parameters.json').read_text()) == {'hit.power':85}
+    assert json.loads((root/'scene.json').read_text())['parameters'] == {'hit.power':85}
     page.reload()
     page.wait_for_function('video.readyState >= 2')
     assert not page.locator('#inspector').is_visible()
@@ -238,10 +275,12 @@ def check(root, browser):
     # Build a draft without editing Python. The first chapter is [0,96).
     page.get_by_text('02　撞击', exact=True).click()
     page.click('#split')
-    assert page.locator('#segments button').count() == 2
+    page.wait_for_selector('#segments button:nth-child(2)')
+    second_id = page.locator('#segments button').nth(1).get_attribute('data-clip')
+    assert second_id != 'clip_0'
     page.get_by_text('03　放大回放', exact=True).click()
     page.click('#split')
-    assert page.locator('#segments button').count() == 3
+    page.wait_for_selector('#segments button:nth-child(3)')
     page.click('#undo-cut')
     page.click('#left')
     page.click('#duplicate')
@@ -253,7 +292,8 @@ def check(root, browser):
     page.click('#trim-fields button')
     page.click('#save-cut')
     page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-5.5)<0.05")
-    assert json.loads((root/'timeline.json').read_text())['segments'] == [[96,132],[0,96]]
+    assert [[c['in'],c['out']] for c in json.loads((root/'scene.json').read_text())['timeline']['clips']] == [[96,132],[0,96]]
+    assert page.locator('#segments button').first.get_attribute('data-clip') == second_id
     page.click('[data-mode="frame"]')
     page.click('#reset')
     assert page.locator('[data-object="hit"]').is_visible()
@@ -261,6 +301,7 @@ def check(root, browser):
     page.click('[data-object="hit"]')
     page.click('#locate')
     page.wait_for_timeout(400)
+    assert json.loads(state.read_text())['clip'] == second_id
     assert abs(json.loads(state.read_text())['build_time']-4-1/24) < .002
     page.fill('[data-key="hit.power"]','22')
     page.wait_for_selector('#still:visible')
@@ -272,7 +313,7 @@ def check(root, browser):
     page.click('#original')
     page.click('#save-cut')
     page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-9)<0.05")
-    assert not (root/'timeline.json').exists()
+    assert json.loads((root/'scene.json').read_text())['timeline'] is None
     page.click('[data-mode="all"]')
     page.click('[data-object="hit"]')
     page.fill('[data-key="hit.power"]','40')
@@ -285,7 +326,7 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
-        for item in ('layers.py','timeline.py','main.py','render.py','server.py','worker.py','ui.py'):
+        for item in ('project.py','scene.py','layers.py','timeline.py','main.py','render.py','server.py','worker.py','ui.py'):
             shutil.copy(item, root)
         for folder in ('assets','web'):
             shutil.copytree(folder, root / folder)

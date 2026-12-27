@@ -73,7 +73,8 @@ function setupLayers({ video, seek, current, controls, changed }) {
   function pose(item, f) {
     const base = values[item.id];
     if (!item.animated) return base;
-    const samples = motion[item.id];
+    const samples = item.samples ?? motion[item.prototype];
+    if (!samples) return base;
     const i = clamp(nativeFrame(item, f) - base.start, 0, samples.length - 1);
     const [dx, dy, scale, rotation, opacity] = samples[i];
     return {
@@ -164,14 +165,93 @@ function setupLayers({ video, seek, current, controls, changed }) {
     paint();
   }
 
+  function motionPanel(item, v) {
+    const box = $("motion-panel");
+    box.hidden = !item.component;
+    if (!item.component) {
+      box.owner = null;
+      box.replaceChildren();
+      return;
+    }
+    if (box.owner !== item) {
+      box.owner = item;
+      box.replaceChildren();
+      el("h3", "", box).textContent = item.component.name + " · Python";
+      for (const field of item.component.fields) {
+        const label = el("label", "alpha-row", box);
+        label.textContent = field.label;
+        const input = el("input", "", label);
+        input.dataset.motion = field.id;
+        Object.assign(input, {
+          type: "range",
+          min: field.min,
+          max: field.max,
+          step: field.step,
+        });
+        el("output", "", label);
+        input.oninput = () =>
+          edit({
+            params: {
+              ...values[item.id].params,
+              [field.id]: input.valueAsNumber,
+            },
+          });
+      }
+    }
+    for (const input of box.querySelectorAll("input")) {
+      const value = v.params[input.dataset.motion];
+      input.value = value;
+      input.nextElementSibling.textContent = value;
+    }
+  }
+
+  // Only resample changed components. Discard late responses after a new drag,
+  // undo or project reload. A parameter never re-encodes video.
+  function sampleChanged() {
+    for (const item of items) {
+      if (!item.component) continue;
+      const params = values[item.id].params;
+      if (same(params, item.requested)) continue;
+      item.requested = params;
+      clearTimeout(item.timer);
+      item.pending = !same(params, item.defaults.params);
+      if (!item.pending) {
+        item.samples = null;
+        continue;
+      }
+      item.timer = setTimeout(async () => {
+        if (!items.includes(item)) return;
+        try {
+          const r = await fetch("/motion", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ version, revision, id: item.id, params }),
+          });
+          if (!r.ok) throw Error("动画计算失败，请核对脚本或放弃调整");
+          const samples = await r.json();
+          if (item.requested !== params || !items.includes(item)) return;
+          item.samples = samples;
+          item.pending = false;
+          paint();
+          panel();
+        } catch (e) {
+          if (item.requested === params && items.includes(item))
+            $("png-message").textContent = e.message;
+        }
+      }, 65);
+    }
+  }
+
   function panel() {
+    sampleChanged();
     $("add-png").disabled = !version || blocked || dirty();
     $("png-anchor").disabled = $("add-png").disabled;
     const item = selected();
     $("layer-inspector").hidden = !item;
     $("no-selection").hidden = !!item || !!controls.selected();
     $("layer-commit").hidden = !dirty();
-    $("layer-save").disabled = saving || conflict;
+    $("layer-save").disabled =
+      saving || conflict || items.some((i) => i.pending);
     $("layer-discard").disabled = saving;
     $("layer-undo").disabled = blocked || !undo.length;
     $("layer-redo").disabled = blocked || !redo.length;
@@ -183,8 +263,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
     $("layer-reset").textContent = item.imported
       ? "恢复导入设置"
       : "恢复脚本默认值";
-    $("remove-png").hidden = !item.imported;
-    $("remove-png").disabled = dirty();
+    $("duplicate-layer").disabled = $("remove-png").disabled =
+      dirty() || blocked;
+    motionPanel(item, v);
     $("layer-anchor").textContent =
       (item.anchor === "source" ? "原工程" : "成片") +
       "帧 · " +
@@ -234,6 +315,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
     paint();
   }
   function refresh() {
+    sampleChanged();
     layout();
     panel();
     changed();
@@ -532,7 +614,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       img.alt = info.name;
       img.draggable = false;
       img.src = thumb.src = info.imported
-        ? "/stickers/" + info.id + ".png"
+        ? "/stickers/" + info.prototype + ".png"
         : "/" + s.version + "." + info.index + ".png";
       for (const pos of ["nw", "ne", "sw", "se", "turn"]) {
         const handle = el("i", pos, box);
@@ -615,7 +697,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
       selection = id;
       load(s);
       $("png-message").textContent = id
-        ? "已添加 · 从播放头起最多 3 秒"
+        ? body.duplicate
+          ? "已复制 · 可独立调整"
+          : "已添加 · 从播放头起最多 3 秒"
         : "已移除 · 源文件已保留";
     } catch (err) {
       $("png-message").textContent = err.message;
@@ -654,11 +738,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
     e.preventDefault();
     importImage(e.dataTransfer.files[0]);
   };
+  $("duplicate-layer").onclick = () => changeCatalog({ duplicate: selection });
   $("remove-png").onclick = () => {
-    if (
-      selected()?.imported &&
-      confirm("从工程移除这张贴图？本地 PNG 将保留。")
-    )
+    if (selected() && confirm("移除当前图层？素材和其他实例会保留。"))
       changeCatalog({ remove: selection });
   };
 

@@ -1,5 +1,6 @@
 """Loopback-only development server for trusted local Python projects."""
 import base64
+from bisect import bisect_right
 import json
 from PIL import Image
 import os
@@ -11,6 +12,8 @@ from threading import Lock, Thread
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import scene
+from project import Project
 import layers
 import ui
 import timeline
@@ -25,12 +28,17 @@ lock = Lock()
 status = {'busy': True, 'error': None}
 
 
+def plate(state):
+    track = state['timeline']
+    return (state['parameters'], timeline.Timeline.from_data(track).document() if track else None)
+
+
 def changes():
-    files = [ui.PARAMS, timeline.FILE]
+    files = []
     for folder in ('assets', 'scenes', 'effects', 'analysis'):
         files.extend(p for p in Path(folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
     files.extend(p for p in Path('.').glob('*.py') if p.name not in ('server.py', 'worker.py', 'test_review.py'))
-    return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files if p.exists())
+    return plate(scene.read()[0]), sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files if p.exists())
 
 
 def watch():
@@ -39,7 +47,10 @@ def watch():
         time.sleep(.45)
         try:
             now = changes()
-        except OSError:
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            with lock:
+                status.update(busy=False, error=str(exc))
+            last = None
             continue
         if now == last:
             continue
@@ -57,9 +68,9 @@ def watch():
             if changes() != now:
                 last = None
                 continue
-            worker.reload(version, bool(meta["controls"]))
+            worker.reload(version, bool(meta["controls"]) or any(i.get("component") for i in meta["layers"]))
             with lock:
-                status.update(version=version, meta=meta, busy=False)
+                status.update(version=version, meta=meta, busy=False, plate=now[0])
             for old in sorted(CACHE.glob('[0-9]*.mp4'))[:-2]:
                 for image in CACHE.glob(old.stem + '.*.png'):
                     image.unlink(missing_ok=True)
@@ -86,16 +97,60 @@ def atomic_json(path, value):
     temp.replace(path)
 
 
-def project_meta():
-    meta = status['meta']
-    return dict(meta, layers=meta['layers'] + layers.imported())
+def current_project(data):
+    if (status['busy'] or not status.get('version') or status.get('error')
+            or data['version'] != status['version']):
+        raise scene.Conflict('预览版本已更新')
+    state = scene.read()
+    if data['revision'] != state[1] or plate(state[0]) != status['plate']:
+        raise scene.Conflict('工程已更新')
+    return Project(status['meta'], state)
 
 
-def layer_data(meta):
-    changes, revision = layers.read()
-    values = {item['id']: layers.resolve(item['defaults'], changes.get(item['id'], {}))
-              for item in meta['layers']}
-    return dict(layerRevision=revision, layerValues=values)
+def layer_data(project):
+    return dict(layerRevision=project.revision, layerValues=project.values)
+
+
+EDIT_ROUTES = {'/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
+
+
+def edit_project(path, data):
+    """Apply one transaction under the server lock. Sequence drafts never persist."""
+    project = current_project(data)
+    result = {'ok': True}
+    if path == '/stickers':
+        if 'remove' in data or 'duplicate' in data:
+            key = data.get('remove', data.get('duplicate'))
+            if key not in project.values:
+                raise ValueError('未知图层')
+            if 'remove' in data:
+                project.delete(key)
+                key = None
+            else:
+                key = project.duplicate(key).id
+        else:
+            image = base64.b64decode(data['image'], validate=True)
+            key = project.add_image(image, data['name'], data['anchor'], data['start']).id
+        result['selected'] = key
+    elif path == '/layers':
+        if not data['values']:
+            raise ValueError('空图层调整')
+        for key, style in data['values'].items():
+            project.update(key, **style)
+    elif path == '/parameters':
+        for key, value in ui.validate_all(status['meta']['controls'], data['values']).items():
+            project.set_parameter(key, value)
+    elif path in ('/timeline', '/sequence'):
+        project.set_timeline(timeline.Timeline(**data['timeline']))
+        if path == '/sequence':
+            focus = project.edit(**data['command'])
+            return dict(timeline=project.timeline.data(), selected=focus.id)
+    project.save()
+    if path in ('/timeline', '/parameters'):
+        status.update(busy=plate(scene.read()[0]) != status['plate'], error=None)
+    else:
+        result.update(layer_data(project))
+    return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -127,11 +182,16 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/status':
             with lock:
                 data = dict(status, notes=read_notes())
+                data.pop('plate', None)
                 if 'meta' in status:
                     try:
-                        data['meta'] = project_meta()
-                        data.update(layer_data(data['meta']))
-                    except (ValueError, OSError) as exc:
+                        state = scene.read()
+                        project = Project(status['meta'], state)
+                        data['meta'] = dict(status['meta'], layers=project.layers)
+                        data.update(layer_data(project))
+                        if status['plate'] != plate(state[0]):
+                            data['busy'] = True
+                    except (ValueError, TypeError, KeyError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)
             return self.reply(data)
         if re.fullmatch(r'/[0-9]+[.]motion[.]json', self.path):
@@ -186,92 +246,35 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('预览版本已更新，请重试')
             meta = status['meta']
             values = ui.validate_all(meta['controls'], data['values'])
-            if self.path == '/parameters':
-                if status['busy']:
-                    raise ValueError('正在更新视频，请稍后重试')
-                # Preserve overrides from modules temporarily disabled by the author.
-                previous = ui.read()
-                for spec in meta['controls']:
-                    key = spec['id']
-                    if values[key] == spec['default']:
-                        previous.pop(key, None)
-                    else:
-                        previous[key] = values[key]
-                atomic_json(ui.PARAMS, previous)
-                status.update(busy=True, error=None)
-                return self.reply({'ok': True})
             t = float(data['time'])
             if not 0 <= t <= meta['duration']:
                 raise ValueError('无效时间')
             t = min(t, max(0, meta['duration'] - 1 / meta['fps']))
-        image = worker.frame(data['version'], t, values)
+        image = worker.request(data['version'], 'frame', t, values)
         return self.reply(image, 'image/jpeg')
 
     def do_POST(self):
         if not self.local() or self.headers.get('Content-Type') != 'application/json':
             return self.send_error(403)
-        if self.path not in ('/state', '/note', '/delete', '/parameters', '/frame', '/timeline', '/layers', '/stickers'):
+        if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion'}:
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length', 0))
-            limit = {'/layers': 1048576, '/stickers': 12*1024**2}.get(self.path, 16384)
+            limit = {'/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576, '/stickers': 12*1024**2}.get(self.path, 16384)
             if not 0 < length <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
-            if self.path in ('/layers', '/stickers'):
+            if self.path == '/motion':
                 with lock:
-                    if (status['busy'] or not status.get('version') or status.get('error')
-                            or data['version'] != status['version']):
-                        return self.send_error(409)
-                    meta = project_meta()
-                    changes, revision = layers.read()
-                    if data['revision'] != revision:
-                        return self.send_error(409)
-                    if self.path == '/stickers':
-                        entries = layers.imported()
-                        if 'remove' in data:
-                            key = data['remove']
-                            if key not in {item['id'] for item in entries}:
-                                return self.send_error(400)
-                            entries = [item for item in entries if item['id'] != key]
-                            key = None
-                        else:
-                            image = base64.b64decode(data['image'], validate=True)
-                            item = layers.import_png(image, data['name'], data['anchor'],
-                                                     data['start'], meta)
-                            entries.append(item)
-                            key = item['id']
-                        atomic_json(layers.CATALOG, entries)
-                        return self.reply({'selected': key})
-                    values = data['values']
-                    known = {item['id']: item['defaults'] for item in meta['layers']}
-                    if not isinstance(values, dict) or not values or not values.keys() <= known.keys():
-                        return self.send_error(400)
-                    for key, style in values.items():
-                        patch = layers.overrides(known[key], style)
-                        if patch:
-                            changes[key] = patch
-                        else:
-                            changes.pop(key, None)
-                    atomic_json(layers.FILE, changes)
-                    result = layer_data(meta)
+                    project = current_project(data)
+                    info = next(i for i in project.layers if i['id'] == data['id'])
+                    params = ui.validate_all(info['component']['fields'], data['params'])
+                return self.reply(worker.request(data['version'], 'motion', info['prototype'], params))
+            if self.path in EDIT_ROUTES:
+                with lock:
+                    result = edit_project(self.path, data)
                 return self.reply(result)
-            if self.path == '/timeline':
-                with lock:
-                    if (status['busy'] or not status.get('version')
-                            or data['version'] != status['version']):
-                        return self.send_error(409)
-                    source = status['meta']['timeline']
-                    if not isinstance(data.get('segments'), list):
-                        return self.send_error(400)
-                    edit = timeline.Timeline(source['fps'], source['frames'], data['segments'])
-                    if edit.segments == [[0, edit.frames]]:
-                        timeline.FILE.unlink(missing_ok=True)
-                    else:
-                        atomic_json(timeline.FILE, edit.data())
-                    status.update(busy=True, error=None)
-                return self.reply({'ok': True})
-            if self.path in ('/frame', '/parameters'):
+            if self.path == '/frame':
                 try:
                     return self.control(data)
                 except ValueError as exc:
@@ -282,22 +285,23 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if data['version'] != status.get('version'):
                         return self.send_error(409)
-                    meta = project_meta()
+                    project = Project(status['meta'])
+                    meta = status['meta']
                     t,a,b = (float(data[k]) for k in ('time','start','end'))
                     if not (0 <= t <= meta['duration'] and 0 <= a < b <= meta['duration']):
                         raise ValueError
                     record = dict(version=data['version'], time=t, start=a, end=b,
                                   fps=meta['fps'], entry='main.py')
-                    edit = timeline.Timeline(**meta['timeline'])
+                    edit = project.timeline
                     record['build_time'] = edit.source_time(min(t, (edit.length-1)/edit.fps))
+                    frame = min(edit.length-1, int(t*edit.fps+1e-7))
+                    record['clip'] = edit.ids[bisect_right(edit.offsets, frame)-1]
                     selected = data.get('object')
                     if selected is not None:
-                        if selected not in ([spec['object']['id'] for spec in meta['controls']]
-                                            + [layer['id'] for layer in meta['layers']]):
+                        if selected not in project.objects:
                             return self.send_error(400)
                         record['object'] = selected
-                    if meta['layers']:
-                        record['layerRevision'] = data.get('layerRevision')
+                    record['layerRevision'] = data.get('layerRevision')
                     if self.path == '/note':
                         text = data['text'].strip()
                         if not text or len(text)>2000:
@@ -306,7 +310,9 @@ class Handler(BaseHTTPRequestHandler):
                         save('notes', read_notes() + [record])
                     else:
                         save('state', record)
-        except (KeyError, TypeError, ValueError, AttributeError, OSError, Image.DecompressionBombError):
+        except scene.Conflict:
+            return self.send_error(409)
+        except (KeyError, TypeError, ValueError, AttributeError, OSError, StopIteration, Image.DecompressionBombError):
             return self.send_error(400)
         self.reply({'ok': True})
 

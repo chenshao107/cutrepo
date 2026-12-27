@@ -335,7 +335,11 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
       const res = await fetch("/parameters", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: current().version, values }),
+        body: JSON.stringify({
+          version: current().version,
+          revision: current().layerRevision,
+          values,
+        }),
       });
       if (!res.ok) throw Error("保存失败");
       const result = await res.json();

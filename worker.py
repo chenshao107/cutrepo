@@ -7,17 +7,28 @@ import traceback
 
 def serve(pipe):
     try:
-        import main
-        import ui
         from PIL import Image
+        import layers
+        from project import Project
+        import ui
 
-        from timeline import Timeline
-        source = main.build()
-        clip = Timeline.for_clip(source).apply(source)
+        project, source, stack = Project.build()
+        edit = project.timeline
+        clip = edit.apply(source)
+        templates = {item.id: (item.motion, info['defaults'])
+                     for item, info in zip(stack.items, stack.meta)}
+        saved = {spec['id']: spec['value'] for spec in ui.describe()}
         while True:
-            t, values = pipe.recv()
+            command, target, values = pipe.recv()
             try:
+                if command == 'motion':
+                    ui.update(saved)
+                    motion, defaults = templates[target]
+                    count = defaults['end'] - defaults['start']
+                    pipe.send(layers.sample(motion, values, count, edit.fps))
+                    continue
                 ui.update(values)
+                t = target
                 image = Image.fromarray(clip.get_frame(t))
                 if image.height > 540:
                     image.thumbnail((image.width, 540))
@@ -64,21 +75,21 @@ class Worker:
             if enabled:
                 self._start()
 
-    def frame(self, version, t, values):
+    def request(self, version, command, target, values):
         with self.lock:
             if version != self.version:
                 raise ValueError('工程已更新')
             if self.process is None:
                 self._start()
             try:
-                self.pipe.send((t, values))
+                self.pipe.send((command, target, values))
                 if not self.pipe.poll(30):
                     self._stop()
-                    raise ValueError('单帧渲染超时')
+                    raise ValueError('试调渲染超时')
                 result = self.pipe.recv()
             except (EOFError, OSError):
                 self._stop()
-                raise ValueError('单帧进程已退出，请重试') from None
+                raise ValueError('试调进程已退出，请重试') from None
             if isinstance(result, str):
                 raise ValueError(result)
             return result

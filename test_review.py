@@ -96,6 +96,18 @@ def check_layers(root, page):
     page.click('#remove-png')
     page.wait_for_selector('.layer-row[data-layer^="png_"]',state='detached')
     assert json.loads(catalog.read_text())==[]
+    page.click('.layer-row[data-layer="sparks"]')
+    spark = page.locator('.sticker[data-layer="sparks"]')
+    first = spark.evaluate('el=>el.style.transform')
+    page.click('#next')
+    second = spark.evaluate('el=>el.style.transform')
+    assert first != second
+    page.keyboard.press('Alt+ArrowRight')
+    assert prop('x') == 581 and spark.evaluate('el=>el.style.transform') == second
+    page.click('#layer-discard')
+    page.click('#layer-close')
+    page.click('#reset')
+    print('PASS Python motion with manual adjustments')
     print('PASS image import, composited frame export and removal')
     print('PASS image layers, transform, lock, order, trimming, undo and persistence')
 

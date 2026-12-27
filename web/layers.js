@@ -4,6 +4,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
   const overlay = $("overlay"),
     lanes = $("lanes");
   const inputs = [...document.querySelectorAll("[data-prop]")];
+  let motion = {};
   const undo = [],
     redo = [];
   let items = [],
@@ -67,7 +68,32 @@ function setupLayers({ video, seek, current, controls, changed }) {
     overlay.style.height = H * k + "px";
   }
   new ResizeObserver(fit).observe(video);
+  document.addEventListener("fullscreenchange", paint);
 
+  function pose(item, f) {
+    const base = values[item.id];
+    if (!item.animated) return base;
+    const samples = motion[item.id];
+    const i = clamp(nativeFrame(item, f) - base.start, 0, samples.length - 1);
+    const [dx, dy, scale, rotation, opacity] = samples[i];
+    return {
+      ...base,
+      x: base.x + dx,
+      y: base.y + dy,
+      scale: base.scale * scale,
+      rotation: base.rotation + rotation,
+      opacity: base.opacity * opacity,
+    };
+  }
+  function position(item, v) {
+    const style = item.box.style;
+    style.left = (v.x / W) * 100 + "%";
+    style.top = (v.y / H) * 100 + "%";
+    style.width = ((item.width * v.scale) / W) * 100 + "%";
+    style.height = ((item.height * v.scale) / H) * 100 + "%";
+    style.transform = "translate(-50%, -50%) rotate(" + v.rotation + "deg)";
+    item.img.style.opacity = v.opacity;
+  }
   function paint() {
     if (!items.length) return;
     const f = now(),
@@ -77,6 +103,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const v = values[item.id],
         active = item.spans.some(([a, b]) => a <= f && f < b);
       item.box.hidden = !active || !v.visible;
+      if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
         "chosen",
         editing && item.id === selection && !v.locked && !blocked,
@@ -92,12 +119,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
       const v = values[item.id];
       const style = item.box.style;
       style.zIndex = i + 1;
-      style.left = (v.x / W) * 100 + "%";
-      style.top = (v.y / H) * 100 + "%";
-      style.width = ((item.width * v.scale) / W) * 100 + "%";
-      style.height = ((item.height * v.scale) / H) * 100 + "%";
-      style.transform = "translate(-50%, -50%) rotate(" + v.rotation + "deg)";
-      item.img.style.opacity = v.opacity;
+      if (!item.animated) position(item, v);
       item.lane.style.order = item.row.style.order = -i;
       item.row.setAttribute("aria-pressed", selection === item.id);
       item.row.classList.toggle("modified", !same(v, saved[item.id]));
@@ -164,7 +186,11 @@ function setupLayers({ video, seek, current, controls, changed }) {
     $("remove-png").hidden = !item.imported;
     $("remove-png").disabled = dirty();
     $("layer-anchor").textContent =
-      (item.anchor === "source" ? "原工程" : "成片") + "帧 · " + fps + " FPS";
+      (item.anchor === "source" ? "原工程" : "成片") +
+      "帧 · " +
+      fps +
+      " FPS" +
+      (item.animated ? " · Python 动画" : "");
     $("layer-props").disabled = v.locked || blocked;
     $("layer-lock").setAttribute("aria-pressed", v.locked);
     $("layer-lock").textContent = v.locked ? "已锁定" : "锁定图层";
@@ -319,8 +345,9 @@ function setupLayers({ video, seek, current, controls, changed }) {
     if (v.locked) return;
     const rect = overlay.getBoundingClientRect(),
       ratio = W / rect.width;
-    const cx = rect.left + v.x / ratio,
-      cy = rect.top + v.y / ratio;
+    const at = pose(item, now());
+    const cx = rect.left + at.x / ratio,
+      cy = rect.top + at.y / ratio;
     const points = [
       frame,
       0,
@@ -475,6 +502,7 @@ function setupLayers({ video, seek, current, controls, changed }) {
   function load(s) {
     drag = null;
     const m = s.meta;
+    if (version !== s.version) motion = s.motion || {};
     version = s.version;
     geometry = m.timeline;
     [W, H] = m.canvas || m.size;

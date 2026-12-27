@@ -63,6 +63,7 @@ def watch():
             for old in sorted(CACHE.glob('[0-9]*.mp4'))[:-2]:
                 for image in CACHE.glob(old.stem + '.*.png'):
                     image.unlink(missing_ok=True)
+                old.with_suffix('.motion.json').unlink(missing_ok=True)
                 old.unlink(missing_ok=True)
                 old.with_suffix('.json').unlink(missing_ok=True)
         except Exception as exc:
@@ -133,6 +134,10 @@ class Handler(BaseHTTPRequestHandler):
                     except (ValueError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)
             return self.reply(data)
+        if re.fullmatch(r'/[0-9]+[.]motion[.]json', self.path):
+            path = CACHE / self.path[1:]
+            if path.is_file():
+                return self.reply(path.read_bytes())
         if re.fullmatch(r'/stickers/png_[0-9a-f]{32}[.]png', self.path):
             path = layers.STICKERS / self.path.split('/')[-1]
             if path.is_file():

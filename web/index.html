@@ -831,6 +831,11 @@
             layers.stale();
             return setTimeout(poll, 700);
           }
+          if (s.meta.layers?.some(item => item.animated)) {
+            const response = await fetch("/" + s.version + ".motion.json");
+            if (!response.ok) throw Error("图层动画读取失败");
+            s.motion = await response.json();
+          }
           load(s);
         }
         layers.status(s);

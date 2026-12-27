@@ -71,14 +71,36 @@ def resolve(defaults, patch):
     return validate(result)
 
 
+def motion_sample(motion, t):
+    """Motion offsets are additive, with multiplicative scale and opacity."""
+    fields = dict(dx=0, dy=0, scale=1, rotation=0, opacity=1)
+    result = motion(t)
+    if not isinstance(result, dict) or not result.keys() <= fields.keys():
+        raise ValueError("motion(t) 应返回 dx、dy、scale、rotation、opacity 的子集")
+    fields.update(result)
+    if (not all(isinstance(x, (float, int)) and math.isfinite(x) for x in fields.values())
+            or not 0 < fields["scale"] <= 100 or not 0 <= fields["opacity"] <= 1):
+        raise ValueError("图层动画参数无效")
+    return [float(x) for x in fields.values()]
+
+
+def pose(values, sample):
+    dx, dy, scale, rotation, opacity = sample
+    return dict(values, x=values["x"]+dx, y=values["y"]+dy,
+                scale=values["scale"]*scale, rotation=values["rotation"]+rotation,
+                opacity=values["opacity"]*opacity)
+
+
 class Layer:
     def __init__(self, id, name, source, *, start=0, end=None, anchor="source",
-                 position=None, scale=1, rotation=0, opacity=1, z=0, visible=True, locked=False):
+                 position=None, scale=1, rotation=0, opacity=1, z=0, visible=True, locked=False,
+                 motion=None):
         if anchor not in ("source", "output"):
             raise ValueError("anchor 必须为 source 或 output")
         self.id, self.name, self.anchor = id, name, anchor
         self.source = source
         self.position = position
+        self.motion = motion
         self.start, self.end = start, end
         self.style = dict(scale=scale, rotation=rotation, opacity=opacity, z=z,
                           visible=visible, locked=locked)
@@ -94,7 +116,11 @@ class Layer:
         start = round(self.start * edit.fps)
         end = round(self.end * edit.fps) if self.end is not None else max(start+1, limit)
         defaults = validate(dict(self.style, x=x, y=y, start=start, end=end))
+        # Both compositors use identical samples. Stretching the end holds the last pose.
+        self.samples = ([motion_sample(self.motion, i/edit.fps) for i in range(end-start)]
+                        if self.motion is not None else [])
         return dict(id=self.id, name=self.name, anchor=self.anchor, defaults=defaults,
+                    animated=bool(self.samples),
                     index=index, width=self.image.width, height=self.image.height)
 
 
@@ -155,6 +181,9 @@ class Stack:
             self.meta.append(item)
 
     def assets(self, dest):
+        samples = {layer.id: layer.samples for layer in self.items if layer.motion}
+        if samples:
+            dest.with_suffix(".motion.json").write_text(json.dumps(samples, separators=(",", ":")))
         for i, layer in enumerate(self.items):
             layer.image.save(dest.with_suffix(f".{i}.png"))
 
@@ -176,7 +205,11 @@ class Stack:
                 if values["visible"] and values["start"] <= pos < values["end"]:
                     if result is None:
                         result = Image.fromarray(np.asarray(frame, dtype=np.uint8)).convert("RGBA")
-                    composite(result, layer.image, values)
+                    style = values
+                    if layer.motion is not None:
+                        idx = min(pos-values["start"], len(layer.samples)-1)
+                        style = pose(values, layer.samples[idx])
+                    composite(result, layer.image, style)
             return frame if result is None else np.asarray(result.convert("RGB"))
         return clip.transform(compose)
 

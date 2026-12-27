@@ -38,6 +38,16 @@ class LayerTest(unittest.TestCase):
         self.assertAlmostEqual(int(get(0)[1,9,0]),128,delta=1)
         self.assertEqual(get(0)[10,16,0],0)
 
+    def test_python_motion_follows_cut_and_manual_transform(self):
+        self.red.motion = lambda t: dict(dx=t*20, opacity=.5)
+        self.stack = Stack([self.red], self.edit, self.source.size)
+        get = self.frame({'r':{'x':-5}})
+        for t in (.4, 2.4):
+            self.assertEqual(get(t)[10,10,0],0)
+            self.assertAlmostEqual(int(get(t)[10,22,0]),128,delta=1)
+        self.assertEqual(get(.0)[10,22,0],0)
+        self.assertAlmostEqual(int(get(.0)[10,10,0]),128,delta=1)
+
     def test_bounds(self):
         values = self.stack.meta[0]['defaults']
         for patch in [dict(scale=0),dict(end=0),dict(start=-1),dict(opacity=1.1),

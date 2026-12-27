@@ -91,7 +91,7 @@ def brighten(get_frame, t):
 
 - 连续切开可以一次应用。删除、重排等操作改变画面顺序后，播放器和时间尺仍对应上次应用的版本。先应用再从播放器取新的剪辑点。
 - 「撤销」只回退本轮草稿。刷新页面或加载新版工程会清空草稿。「恢复原片」再应用可移除整条剪辑记录，保留 Python 代码和调参值。
-- 单轨作用于整个 `build()` 结果，画面、声音和已经合成的效果一起走。复制片段共用同一组控件。如果要让字幕留在原位、单独移动音轨或调整某一次重复的特效，请在 Python 中处理。
+- 主剪辑轨作用于整个 `build()` 结果，画面、声音和已经合成的效果一起走。复制片段共用同一组控件。如果要让字幕留在原位、单独移动音轨或调整某一次重复的特效，请在 Python 中处理。
 
 应用后根目录的 `timeline.json` 可以随工程提交。例如 24 fps 的 9 秒示例将撞击提前到开头后，文件内容如下。
 
@@ -102,6 +102,37 @@ def brighten(get_frame, t):
 每对数字是 `build()` 输出的帧区间，帧号从 0 开始，含入帧、不含出帧。网页预览、单帧试调和命令行导出都按数组顺序读取这些区间。脚本内章节和对象仍按原时间声明，渲染器会计算它们在成片中的每次出现。反馈中的 `time` 是成片秒数，`build_time` 是播放头对应的原工程秒数，未必等于素材文件时间。
 
 改动脚本后若帧率或总帧数变化，渲染器会提示重新核对。先备份并移走 `timeline.json` 可恢复预览。同长度的内容替换无法自动识别，请自行复查切点。
+
+## 让 Agent 写动画，在网页里调布局
+
+打开《月球迫降》，点左侧「奖励星光」。暂停时拖动画面里的星光，拖角点等比缩放，拖上方圆点旋转。播放后星光沿脚本定义的轨迹运动。可以直接播放图层草稿，点「保存图层」后再导出。普通图层操作无需重新编码底片。
+
+- **时间与层级**　拖动叠加轨上的色块，拖两端修剪，右侧可以精确输入帧号。吸附目标包括播放头、主轨切点和其他图层的边缘。用上移、下移控制遮挡顺序，锁定可防止误拖。选中被遮住的贴图可用左侧图层列表。
+- **快捷键**　左右键逐帧。Alt + 方向键移动 1 像素，Shift + 方向键移动 10 像素。旋转时按 Shift 吸附到 15° 的倍数，拖动时按 Alt 暂停吸附。Ctrl/Cmd + Z 撤销本轮调整，加 Shift 重做。Esc 取消当前拖动或退出选择。
+- **临时加图**　选择「跟随原片」或「固定成片」，点「添加 PNG」或将本地静态 PNG 拖进预览画面。文件最大 8 MiB、1600 万像素。默认从播放头开始最多 3 秒，放在画面中央。导入和移除会立即更新 `stickers/index.json`，移除后本地图片仍保留。脚本声明的图层可以隐藏，要永久移除请改 Python。
+- **草稿**　图层、脚本参数和主轨剪辑分别编辑。请先保存或放弃一类草稿再修改另一类。图层改动保存在 `layers.json`。多人或多页同时修改时，请先核对版本。不要把未保存的画面当成最终导出结果。
+
+在 `main.py` 中声明图层，原有的 `build()` 接口不变。素材可以是项目相对路径或 Python 生成的 Pillow 图像。图层 ID 与 `ui.object` 共用命名空间。
+
+```python
+import math
+import ui
+
+def float_up(t):
+    return {"dy": -20*t, "scale": 1 + 0.1*math.sin(12*t)}
+
+ui.layer("bonus", "额外奖励", "assets/score.png",
+         position=(320, 150), start=4, end=5.5, anchor="source",
+         scale=0.8, rotation=-8, opacity=1, z=3, motion=float_up)
+```
+
+- 坐标单位为原分辨率像素，原点在左上，位置表示图层中心，顺时针为正角度。声明时用秒，按帧率取最近帧，含入帧、不含出帧。高 z 遮挡低 z，同层级后声明的在上面。可编辑图层均在 `build()` 的合成结果上方。
+- `source` 跟随 `build()` 时间，同一段被主轨复制后，贴图也会重复并共用调整。若跨多个切点，色块会分成多段。要做单独一次的装饰，可用 `output` 固定在剪后时间上。
+- `motion(t)` 的 t 是距该图层入点的秒数。可返回 `dx`、`dy`、`rotation` 增量和 `scale`、`opacity` 倍数。函数应当确定且轻量，按脚本声明的时长逐帧采样，向后拉长超出采样范围时保持最后的姿态。浏览器使用这些样本，Python 导出时按同一函数计算。
+- 网页保存相对脚本的位移、旋转增量和缩放倍数，其余改动按绝对值保存。保留 ID 即可在重写脚本时延续手调结果。用「恢复脚本默认值」并保存可清除该对象的调整。
+- 网页中的视频底片和图片分开渲染。直接拷贝 `.review/` 下的 MP4 会缺少叠加层。使用下面的 `render.py` 命令导出成片或抽帧。浏览器缩放与正式导出的抗锯齿可能有细微差异。
+
+交互参考了 [Kdenlive 的监视器操作](https://docs.kdenlive.org/en/user_interface/monitors.html)、[时间线编辑](https://docs.kdenlive.org/en/cutting_and_assembling/editing.html)和 [OpenShot 的片段变换](https://www.openshot.org/static/files/user-guide/clips.html)。这些文档用于选择常见操作，未引入第三方编辑器代码。
 
 ## 脚本与数据
 
@@ -116,4 +147,4 @@ def brighten(get_frame, t):
 
 服务监听根目录 Python 文件以及 assets、analysis、scenes、effects 下的文件。每次重建单独执行 Python，整段编码 H.264/AAC 预览，最高 540p。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 render.py 抽帧。
 
-运行 `.venv/bin/python -m unittest test_timeline test_render` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 test_review.py`，可用 CHROMIUM 指定浏览器路径。测试使用示例副本和端口 18787。
+运行 `.venv/bin/python -m unittest test_layers test_timeline test_render` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 test_review.py`，可用 CHROMIUM 指定浏览器路径。测试使用示例副本和端口 18787。

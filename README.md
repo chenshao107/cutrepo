@@ -277,8 +277,6 @@ Agent 可通过 `p.objects["art"].parameters.colors` 读取或赋值，再调用
 
 编辑器内置离线 CodeMirror，支持查找替换（Ctrl+F）、缩进（Tab / Shift+Tab）、撤销（Ctrl+Z）和展开。支持 HTML、CSS、JSON、XML、SVG 和 Python 语法高亮，其他语言按纯文本显示。`language` 只影响编辑方式，解析和执行由受信任的项目代码决定。源码字段支持多行、LF 换行、最多 65536 字，单次编辑请求上限为 1 MiB。普通 `ui.Text` 省略 `language` 时沿用单行输入。
 
-开发编辑器时，在 `tools/editor/` 下执行 `npm ci` 和 `npm run build`，同时提交源码、锁文件和生成的 `src/cutrepo/web/editor.js`。使用 CutRepo 无需安装 Node.js。
-
 ### 用 Python 添加一种可编辑的源码图层
 
 `ui.html` 和 `ui.svg` 都通过 `ui.source_layer` 接入。工程可以自己解释任意文本格式，只需写一个从当前源码生成图像的函数。选中、拖动、修剪、编辑、复制、预览和导出由框架处理。比如把下面这段加入工程的 `main.py`，选中色块后直接编辑颜色字符串。
@@ -405,3 +403,18 @@ cutrepo render output/frame.png --frame 4.1
 服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。建议先剪短片，长回放先在 build 中截取目标段。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
 运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py` 和 `python3 tests/test_source_editor.py`，可用 CHROMIUM 指定浏览器路径。三组测试使用临时工程，前两组分别监听 18787 和 18789，第三组使用临时端口。
+
+## 开发网页前端
+
+使用 CutRepo、编写 Python 工程和导出视频都无需安装 Node.js。修改前端脚本时，在 [tools/editor/src](tools/editor/src) 编辑 TypeScript。工程列表入口是 `home.ts` 和 `home.html`，审片页入口是 `review.ts`。审片页的 HTML 与样式在 `src/cutrepo/web/`。
+
+[model.ts](tools/editor/src/model.ts) 描述前端使用的工程状态、控件和图层数据。变更 Python 返回的字段时同步检查这里的类型。时间线片段和图层起止位置使用帧号，播放头和选区使用秒。
+
+```bash
+cd tools/editor
+npm ci
+npm run build
+npm test
+```
+
+`npm run typecheck` 可单独执行严格类型检查。`npm run build` 先检查再打包，完成后刷新网页即可。生成的 `src/cutrepo/web/editor.js` 和 `src/cutrepo/web/home.html` 随 Python 包分发，与源码一同提交。`npm test` 在内存中重新打包并与工作区的两个生成文件逐字节比对，能发现遗漏的构建步骤。

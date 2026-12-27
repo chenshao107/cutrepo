@@ -1,30 +1,50 @@
+import { $, errorMessage } from "./dom";
+import { createSourceEditor } from "./editor";
+import type { Control, ObjectInfo, Inspector, Status } from "./model";
+export type Controls = ReturnType<typeof setupControls>;
+
+interface ObjectView extends ObjectInfo {
+  row: HTMLButtonElement;
+  body: HTMLElement;
+  target: HTMLElement;
+  lastGroup?: string;
+  lastAt?: number | null;
+}
 // The browser only knows the control descriptions and opaque project IDs.
-function setupControls({ video, seek, current, fps, changed, onPick }) {
-  const el = (id) => document.getElementById(id);
-  const still = el("still"),
-    badge = el("badge"),
-    panel = el("groups");
-  const message = (text) => (el("message").textContent = text);
-  let specs = [],
-    values = {},
+export function setupControls({
+  video,
+  seek,
+  current,
+  fps,
+  changed,
+  onPick,
+}: Inspector & { fps: () => number; onPick: () => void }) {
+  const still = $("still", "img"),
+    badge = $("badge"),
+    panel = $("groups");
+  const message = (text: string) => ($("message").textContent = text);
+  let specs: Control[] = [],
+    values: Record<string, Control["value"]> = {},
     dirty = false,
     saving = false,
     busy = false;
   let generation = 0,
     running = false,
     pending = false,
-    url;
-  const fields = new Map();
-  const editors = [];
-  let sourcePending = false, sourceTimer, editRevision = 0;
+    url: string | null = null;
+  const fields = new Map<string, () => void>();
+  const editors: ReturnType<typeof createSourceEditor<string>>[] = [];
+  let sourcePending = false,
+    sourceTimer: number,
+    editRevision = 0;
 
   function buttons() {
-    el("apply").disabled = !dirty || saving || busy || sourcePending;
-    el("discard").disabled = !dirty || saving;
-    el("defaults").disabled = saving;
+    $("apply", "button").disabled = !dirty || saving || busy || sourcePending;
+    $("discard", "button").disabled = !dirty || saving;
+    $("defaults", "button").disabled = saving;
     panel.inert = saving;
-    el("full").disabled = dirty;
-    el("commit").hidden = !dirty;
+    $("full", "button").disabled = dirty;
+    $("commit").hidden = !dirty;
     for (const obj of objects.values()) {
       obj.row.classList.toggle(
         "modified",
@@ -62,7 +82,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
             body: JSON.stringify({ ...current(), values }),
           });
           if (!res.ok) throw Error("预览请求失败");
-          if (!res.headers.get("content-type").startsWith("image/")) {
+          if (!res.headers.get("content-type")?.startsWith("image/")) {
             throw Error((await res.json()).error);
           }
           const blob = await res.blob();
@@ -80,7 +100,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
         } catch (err) {
           if (generation === seq && revision === editRevision && !pending) {
             clearFrame();
-            message(err.message);
+            message(errorMessage(err));
           }
         }
       }
@@ -107,19 +127,23 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     }
   }
 
-  function field(spec, parent) {
+  function field(spec: Control, parent: HTMLElement) {
     if (spec.kind === "source") {
       const label = document.createElement("h3");
       label.textContent = spec.label;
       const host = document.createElement("div");
       host.dataset.key = spec.id;
       parent.append(label, host);
-      const editor = window.createSourceEditor(host, (key, value) => {
-        values[key] = value;
-        preview(true);
-      }, () => video.pause());
+      const editor = createSourceEditor<string>(
+        host,
+        (key, value) => {
+          values[key] = value;
+          preview(true);
+        },
+        () => video.pause(),
+      );
       editors.push(editor);
-      const sync = () => editor.set(spec.id, spec.language, values[spec.id], spec.label);
+      const sync = () => editor.set(spec.id, spec.language, String(values[spec.id]), spec.label);
       fields.set(spec.id, sync);
       sync();
       return;
@@ -129,39 +153,40 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     const name = document.createElement("span");
     name.textContent = spec.label;
     row.append(name);
-    const input = document.createElement(
-      spec.kind === "select" ? "select" : "input",
-    );
-    input.dataset.key = spec.id;
-    const display = document.createElement("output");
+    let input: HTMLInputElement | HTMLSelectElement;
     if (spec.kind === "select") {
+      input = document.createElement("select");
       for (const choice of spec.options) input.add(new Option(choice, choice));
     } else {
+      input = document.createElement("input");
       input.type =
-        { slider: "range", toggle: "checkbox" }[spec.kind] || spec.kind;
-      if (spec.min !== undefined) {
-        Object.assign(input, { min: spec.min, max: spec.max, step: spec.step });
+        spec.kind === "slider" ? "range" : spec.kind === "toggle" ? "checkbox" : spec.kind;
+      if ("min" in spec) {
+        input.min = String(spec.min);
+        input.max = String(spec.max);
+        input.step = String(spec.step);
       }
     }
+    input.dataset.key = spec.id;
+    const display = document.createElement("output");
     const sync = () => {
       const value = values[spec.id];
-      if (spec.kind === "toggle") input.checked = value;
-      else input.value = value;
-      display.textContent = value;
+      if (input instanceof HTMLInputElement && spec.kind === "toggle")
+        input.checked = Boolean(value);
+      else input.value = String(value);
+      display.textContent = String(value);
     };
     fields.set(spec.id, sync);
     sync();
     input.oninput = () => {
-      if (spec.min !== undefined && (!input.value || !input.validity.valid))
-        return;
-      const value =
-        spec.kind === "toggle"
-          ? input.checked
-          : spec.min !== undefined
-            ? input.valueAsNumber
-            : input.value;
+      if ("min" in spec && (!input.value || !input.validity.valid)) return;
+      let value: Control["value"] = input.value;
+      if (input instanceof HTMLInputElement) {
+        if (spec.kind === "toggle") value = input.checked;
+        else if ("min" in spec) value = input.valueAsNumber;
+      }
       values[spec.id] = value;
-      display.textContent = value;
+      display.textContent = String(value);
       preview();
     };
     input.onblur = sync;
@@ -171,17 +196,15 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     parent.append(row);
   }
 
-  const objects = new Map();
-  let selected = null,
+  const objects = new Map<string, ObjectView>();
+  let selected: string | null = null,
     pinned = false,
     mode = "all",
-    duration;
-  const inspector = el("inspector");
+    duration: number;
+  const inspector = $("inspector");
 
-  function active(obj, t) {
-    return (obj.spans || [[obj.start, obj.end ?? duration]]).some(
-      ([a, b]) => a <= t && t < b,
-    );
+  function active(obj: ObjectInfo, t: number) {
+    return (obj.spans || [[obj.start, obj.end ?? duration]]).some(([a, b]) => a <= t && t < b);
   }
 
   function filter() {
@@ -201,45 +224,42 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
               )));
       if (visible) count++;
       if (obj.row.hidden === visible) obj.row.hidden = !visible;
-      if (obj.row.classList.contains("active") !== here)
-        obj.row.classList.toggle("active", here);
+      if (obj.row.classList.contains("active") !== here) obj.row.classList.toggle("active", here);
     }
-    if (el("empty").hidden !== !!count) el("empty").hidden = !!count;
+    if ($("empty").hidden !== !!count) $("empty").hidden = !!count;
     const summary = count + " / " + objects.size;
-    if (el("object-count").textContent !== summary)
-      el("object-count").textContent = summary;
-    if (selected && !pinned && objects.get(selected).row.hidden) show(null);
+    if ($("object-count").textContent !== summary) $("object-count").textContent = summary;
+    if (selected && !pinned && objects.get(selected)?.row.hidden) show(null);
   }
 
-  function jump(obj) {
+  function jump(obj: Pick<ObjectInfo, "start" | "at">) {
     video.pause();
     const t = obj.at ?? obj.start;
     seek(Math.max(obj.start, Math.round(t * fps()) / fps()));
   }
 
-  function show(id) {
+  function show(id: string | null) {
     selected = id;
     if (!id) pinned = false;
-    const obj = objects.get(id);
-    el("no-selection").hidden = !!obj;
+    const obj = id && objects.get(id);
+    $("no-selection").hidden = !!obj;
     inspector.hidden = !obj;
-    el("pin").hidden = !obj;
-    el("pin").title = pinned ? "取消固定属性面板" : "固定属性面板";
-    el("pin").setAttribute("aria-pressed", pinned);
+    $("pin", "button").hidden = !obj;
+    $("pin", "button").title = pinned ? "取消固定属性面板" : "固定属性面板";
+    $("pin", "button").setAttribute("aria-pressed", String(pinned));
     for (const item of objects.values()) {
-      item.row.setAttribute("aria-pressed", item.id === id);
+      item.row.setAttribute("aria-pressed", String(item.id === id));
       item.body.hidden = item.id !== id;
     }
     if (obj) {
-      el("object-title").textContent = obj.name;
-      el("locate").textContent =
-        "定位  " + (obj.at ?? obj.start).toFixed(2) + "s  ↗";
-      el("locate").onclick = () => jump(obj);
+      $("object-title").textContent = obj.name;
+      $("locate", "button").textContent = "定位  " + (obj.at ?? obj.start).toFixed(2) + "s  ↗";
+      $("locate", "button").onclick = () => jump(obj);
     }
     buttons();
   }
 
-  function addObject(info) {
+  function addObject(info: ObjectInfo): ObjectView {
     const row = document.createElement("button");
     row.className = "object";
     row.dataset.object = info.id;
@@ -249,13 +269,10 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     span.textContent =
       info.start === 0 && info.end == null
         ? "全片"
-        : info.start.toFixed(2) +
-          " – " +
-          (info.end ?? duration).toFixed(2) +
-          " s";
+        : info.start.toFixed(2) + " – " + (info.end ?? duration).toFixed(2) + " s";
     row.append(title, span);
     const body = document.createElement("div");
-    const obj = { ...info, row, body };
+    const obj = { ...info, row, body, target: body };
     row.onclick = () => {
       video.pause();
       pinned = false;
@@ -264,40 +281,40 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
       if (!active(obj, current().time)) jump(obj);
       changed();
     };
-    el("objects").append(row);
+    $("objects").append(row);
     panel.append(body);
     objects.set(obj.id, obj);
     return obj;
   }
 
-  for (const tab of el("filters").children) {
+  for (const tab of $("filters").querySelectorAll("button")) {
     tab.onclick = () => {
-      mode = tab.dataset.mode;
-      for (const item of el("filters").children)
-        item.setAttribute("aria-pressed", item === tab);
+      mode = tab.dataset.mode ?? "all";
+      for (const item of $("filters").querySelectorAll("button"))
+        item.setAttribute("aria-pressed", String(item === tab));
       changed();
     };
   }
-  el("pin").onclick = () => {
+  $("pin", "button").onclick = () => {
     pinned = !pinned;
     show(selected);
     changed();
   };
-  el("close-object").onclick = () => {
+  $("close-object", "button").onclick = () => {
     show(null);
     changed();
   };
 
-  function restore(key) {
+  function restore(key: "default" | "value") {
     for (const spec of specs) {
       if (key === "default" && spec.object.id !== selected) continue;
       values[spec.id] = spec[key];
-      fields.get(spec.id)();
+      fields.get(spec.id)?.();
     }
     preview();
   }
 
-  function addGroup(obj, spec) {
+  function addGroup(obj: ObjectView, spec: Control) {
     const group = document.createElement("details");
     group.open = true;
     group.className = "group";
@@ -315,7 +332,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     return group;
   }
 
-  function load(list, length, hasLayers) {
+  function load(list: Control[], length: number, hasLayers: number) {
     const stale = dirty && !saving;
     clearFrame();
     duration = length;
@@ -323,10 +340,10 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
     for (const editor of editors.splice(0)) editor.destroy();
     sourcePending = false;
     saving = dirty = false;
-    el("tools").hidden = el("hierarchy").hidden = !list.length && !hasLayers;
+    $("tools").hidden = $("hierarchy").hidden = !list.length && !hasLayers;
     values = Object.fromEntries(list.map((s) => [s.id, s.value]));
     panel.replaceChildren();
-    el("objects").replaceChildren();
+    $("objects").replaceChildren();
     fields.clear();
     objects.clear();
     for (const spec of specs) {
@@ -340,24 +357,18 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
       if (obj.lastGroup !== spec.group || obj.lastAt !== spec.at) {
         obj.lastGroup = spec.group;
         obj.lastAt = spec.at;
-        obj.target =
-          spec.group === "参数" && spec.at == null
-            ? obj.body
-            : addGroup(obj, spec);
+        obj.target = spec.group === "参数" && spec.at == null ? obj.body : addGroup(obj, spec);
       }
       field(spec, obj.target);
     }
-    show(
-      objects.has(selected) && objects.get(selected).spans?.length !== 0
-        ? selected
-        : null,
-    );
+    const activeObject = selected && objects.get(selected);
+    show(activeObject && activeObject.spans?.length !== 0 ? activeObject.id : null);
     message(stale ? "工程已更改，已清除未应用的试调。" : "");
   }
 
-  el("defaults").onclick = () => restore("default");
-  el("discard").onclick = () => restore("value");
-  el("apply").onclick = async () => {
+  $("defaults", "button").onclick = () => restore("default");
+  $("discard", "button").onclick = () => restore("value");
+  $("apply", "button").onclick = async () => {
     saving = true;
     buttons();
     message("正在保存并更新视频…");
@@ -372,12 +383,12 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
         }),
       });
       if (!res.ok) throw Error("保存失败");
-      const result = await res.json();
+      const result: { error?: string } = await res.json();
       if (result.error) throw Error(result.error);
     } catch (err) {
       saving = false;
       buttons();
-      message(err.message);
+      message(errorMessage(err));
     }
   };
   return {
@@ -393,7 +404,7 @@ function setupControls({ video, seek, current, fps, changed, onPick }) {
       if (dirty) message("请先应用或撤销试调，再播放视频。");
       return !dirty;
     },
-    status(s) {
+    status(s: Status) {
       busy = s.busy;
       if (saving && s.error) {
         saving = false;

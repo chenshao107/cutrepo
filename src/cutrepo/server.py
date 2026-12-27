@@ -40,8 +40,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The page may reload while a preview is rendering. Don't send a second response.
+            self.close_connection = True
 
     def resolve(self):
         match = re.fullmatch(r'/projects/([0-9a-f]{20})(/.*)', self.path)
@@ -77,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/':
             return self.reply((WEB/'index.html').read_bytes(), 'text/html; charset=utf-8')
-        if self.path in ('/controls.js', '/controls.css', '/timeline.js', '/layers.js', '/layers.css', '/editor.js', '/locations.js'):
+        if self.path in ('/controls.css', '/layers.css', '/editor.js'):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((WEB / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         status = self.session.status

@@ -1,9 +1,26 @@
-// Resolve a paused selection once. Only a deliberate click may launch the editor.
-function setupLocations({ video, current, cue }) {
-  const host = document.getElementById("locations");
-  let previous, generation = 0;
+import { $, errorMessage } from "./dom";
+import type { Player } from "./model";
 
-  async function request(body) {
+interface RequestBody {
+  version: string;
+  revision: string;
+  id: string | null;
+  textKey?: string;
+  target?: string;
+}
+// Resolve a paused selection once. Only a deliberate click may launch the editor.
+export function setupLocations({
+  video,
+  current,
+  cue,
+}: Player & { cue: () => string | undefined }) {
+  const host = $("locations");
+  let previous: string | undefined,
+    generation = 0;
+
+  async function request(
+    body: RequestBody,
+  ): Promise<Record<string, { path: string; line: number }>> {
     const response = await fetch("./source", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -25,12 +42,12 @@ function setupLocations({ video, current, cue }) {
     host.replaceChildren();
     if (!active) return;
     const message = document.createElement("small");
-    async function open(target, label) {
+    async function open(target: string, label: string) {
       try {
         await request({ ...body, target });
         message.textContent = "";
       } catch (error) {
-        message.textContent = label + " · " + error.message;
+        message.textContent = label + " · " + errorMessage(error);
       }
     }
     try {
@@ -47,7 +64,7 @@ function setupLocations({ video, current, cue }) {
       }
       if (host.childElementCount) {
         host.append(message);
-        if (force) host.firstElementChild.click();
+        if (force) host.querySelector("button")!.click();
       } else if (force) {
         message.textContent = "此对象没有可定位的源码";
         host.append(message);
@@ -56,7 +73,7 @@ function setupLocations({ video, current, cue }) {
       if (seq !== generation) return;
       previous = undefined;
       if (force) {
-        message.textContent = error.message;
+        message.textContent = errorMessage(error);
         host.append(message);
       }
     }

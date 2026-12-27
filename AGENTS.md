@@ -5,6 +5,11 @@
 
 - 使用 VS Code 时从集成终端运行 `cutrepo open 工程目录 --workspace 工作区根目录`。通过 `Project.open(path).sources(id, cue=源码ID)` 区分实际覆盖与脚本默认值。测试跳转用隔离接收器，避免用文件名和 `--reuse-window` 抢占用户其他窗口。
 
+## 开发前端
+
+- 前端脚本在 `tools/editor/src/*.ts`，共享类型在 `model.ts`。工程列表模板在 `tools/editor/src/home.html`，审片页模板和样式在 `src/cutrepo/web/`。
+- 修改脚本或工程列表模板后，在 `tools/editor/` 运行 `npm run build` 和 `npm test`。首次开发先执行 `npm ci`。将生成的 `src/cutrepo/web/editor.js`、`src/cutrepo/web/home.html` 与源码一起提交，不要手改生成文件。交互改动用 README 中的浏览器测试验证。
+
 ## 在工程中剪辑
 
 - 先读 main.py。它是剪辑源代码，build() 返回 MoviePy Clip。可以自由拆模块、写特效和调用其他工具，不要求把逻辑翻译成轨道 JSON。

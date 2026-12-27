@@ -2,7 +2,9 @@
   "name": "cutrepo-editor",
   "private": true,
   "scripts": {
-    "build": "node build.mjs"
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && node build.mjs",
+    "test": "npm run typecheck && node build.mjs --check"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -17,5 +19,8 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "esbuild": "^0.28.2"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }

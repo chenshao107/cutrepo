@@ -1,27 +1,41 @@
+import { $, errorMessage } from "./dom";
+import type { Metadata, Player, Span, Status, Timeline } from "./model";
+import type { Controls } from "./controls";
+import type { Layers } from "./layers";
+type Command =
+  | { op: "split"; start: number }
+  | { op: "keep" | "remove" | "trim"; start: number; end: number }
+  | { op: "move"; index: number }
+  | { op: "duplicate" | "delete" | "reset" };
+
 // Ruler and player always refer to the last rendered cut. Stage source-frame
 // ranges separately so a pending reorder never silently reinterprets a selection.
-function setupTimeline({ video, current, select, controls, layers }) {
-  const $ = (id) => document.getElementById(id);
+export function setupTimeline({
+  video,
+  current,
+  select,
+  controls,
+  layers,
+}: Player & { select: (start: number, end: number) => void; controls: Controls; layers: Layers }) {
   const strip = $("segments"),
-    history = [];
-  let source,
-    cuts,
-    ids,
+    history: { cuts: Span[]; ids: string[]; index: number }[] = [];
+  let source: Timeline,
+    cuts: Span[],
+    ids: string[],
     pending = false,
     message = "",
     index = 0,
     saving = false,
     busy = false,
-    version;
-  const equal = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-  const dirty = () =>
-    source && (!equal(cuts, source.segments) || !equal(ids, source.ids));
-  const frames = (list) => list.reduce((n, [a, b]) => n + b - a, 0);
+    version: string;
+  const equal = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  const dirty = () => source && (!equal(cuts, source.segments) || !equal(ids, source.ids));
+  const frames = (list: Span[]) => list.reduce((n, [a, b]) => n + b - a, 0);
   const original = () => [[0, source.frames]];
 
   // Splitting alone leaves the existing preview valid for further cuts.
-  function coalesce(list) {
-    const result = [];
+  function coalesce(list: Span[]) {
+    const result: Span[] = [];
     for (const [a, b] of list) {
       const last = result.at(-1);
       if (last && last[1] === a) last[1] = b;
@@ -36,62 +50,48 @@ function setupTimeline({ video, current, select, controls, layers }) {
     const { time, start, end } = current();
     const frame = Math.round(time * source.fps);
     const total = frames(source.segments);
-    const blocked =
-      busy || pending || saving || controls.dirty() || layers.dirty();
+    const blocked = busy || pending || saving || controls.dirty() || layers.dirty();
     const changed = dirty();
     const full = start === 0 && Math.round(end * source.fps) === total;
     const synced = !changed || aligned();
     let offset = 0,
       boundary = false;
-    for (const row of strip.children) {
+    for (const row of strip.querySelectorAll("button")) {
       const [a, b] = cuts[Number(row.dataset.index)];
       if (offset === frame) boundary = true;
-      row.classList.toggle(
-        "playing",
-        synced && offset <= frame && frame < offset + b - a,
-      );
+      row.classList.toggle("playing", synced && offset <= frame && frame < offset + b - a);
       offset += b - a;
     }
-    $("split").disabled =
-      blocked || !synced || frame <= 0 || frame >= total || boundary;
-    $("remove-range").disabled = $("keep-range").disabled =
-      blocked ||
-      !synced ||
-      full ||
-      Math.round(start * source.fps) >= Math.round(end * source.fps);
-    $("undo-cut").disabled = blocked || !history.length;
-    $("original").disabled = blocked || equal(cuts, original());
-    $("left").disabled = blocked || index === 0;
-    $("right").disabled = blocked || index === cuts.length - 1;
-    $("duplicate").disabled = blocked;
-    $("remove-clip").disabled = blocked || cuts.length < 2;
-    $("save-cut").disabled = blocked || !changed;
-    $("trim-fields").disabled = blocked;
+    $("split", "button").disabled = blocked || !synced || frame <= 0 || frame >= total || boundary;
+    $("remove-range", "button").disabled = $("keep-range", "button").disabled =
+      blocked || !synced || full || Math.round(start * source.fps) >= Math.round(end * source.fps);
+    $("undo-cut", "button").disabled = blocked || !history.length;
+    $("original", "button").disabled = blocked || equal(cuts, original());
+    $("left", "button").disabled = blocked || index === 0;
+    $("right", "button").disabled = blocked || index === cuts.length - 1;
+    $("duplicate", "button").disabled = blocked;
+    $("remove-clip", "button").disabled = blocked || cuts.length < 2;
+    $("save-cut", "button").disabled = blocked || !changed;
+    $("trim-fields", "fieldset").disabled = blocked;
     $("cut-actions").hidden = !changed;
-    $("discard-cut").disabled = pending || saving;
+    $("discard-cut", "button").disabled = pending || saving;
     $("tools").inert = !!changed;
     layers.block(changed || pending || saving || controls.dirty());
     const text =
-      message ||
-      (saving
-        ? "正在渲染…"
-        : changed
-          ? "草稿 · 播放器仍显示已应用版本"
-          : "已应用");
-    if ($("cut-status").textContent !== text)
-      $("cut-status").textContent = text;
+      message || (saving ? "正在渲染…" : changed ? "草稿 · 播放器仍显示已应用版本" : "已应用");
+    if ($("cut-status").textContent !== text) $("cut-status").textContent = text;
   }
 
-  function focus(i) {
+  function focus(i: number) {
     index = i;
-    for (const row of strip.children)
-      row.setAttribute("aria-pressed", Number(row.dataset.index) === i);
+    for (const row of strip.querySelectorAll("button"))
+      row.setAttribute("aria-pressed", String(Number(row.dataset.index) === i));
     const [a, b] = cuts[i];
-    $("in-frame").value = a;
-    $("out-frame").value = b;
-    $("in-frame").max = b - 1;
-    $("out-frame").min = a + 1;
-    $("out-frame").max = source.frames;
+    $("in-frame", "input").value = String(a);
+    $("out-frame", "input").value = String(b);
+    $("in-frame", "input").max = String(b - 1);
+    $("out-frame", "input").min = String(a + 1);
+    $("out-frame", "input").max = String(source.frames);
     update();
   }
 
@@ -100,14 +100,11 @@ function setupTimeline({ video, current, select, controls, layers }) {
     cuts.forEach(([a, b], i) => {
       const item = document.createElement("button");
       item.type = "button";
-      item.dataset.index = i;
+      item.dataset.index = String(i);
       item.dataset.clip = ids[i];
-      item.style.flexGrow = b - a;
+      item.style.flexGrow = String(b - a);
       item.textContent =
-        String(i + 1).padStart(2, "0") +
-        " · " +
-        ((b - a) / source.fps).toFixed(2) +
-        "s";
+        String(i + 1).padStart(2, "0") + " · " + ((b - a) / source.fps).toFixed(2) + "s";
       item.title = ids[i] + " · 源帧 [" + a + ", " + b + ")";
       item.onclick = () => {
         focus(i);
@@ -124,7 +121,7 @@ function setupTimeline({ video, current, select, controls, layers }) {
   }
 
   const draft = () => ({ ...source, segments: cuts, ids });
-  async function change(op, args = {}) {
+  async function change(command: Command) {
     if (pending || saving || busy) return;
     video.pause();
     message = "";
@@ -139,11 +136,11 @@ function setupTimeline({ video, current, select, controls, layers }) {
           version,
           revision: layers.revision(),
           timeline: draft(),
-          command: { op, id: ids[index], ...args },
+          command: { ...command, id: ids[index] },
         }),
       });
       if (!res.ok) throw Error("片段操作失败，请核对工程版本和帧范围");
-      const next = await res.json();
+      const next: { timeline: Timeline; selected: string } = await res.json();
       if (version !== base) return;
       history.push({ cuts, ids, index });
       cuts = next.timeline.segments;
@@ -151,40 +148,43 @@ function setupTimeline({ video, current, select, controls, layers }) {
       index = ids.indexOf(next.selected);
       draw();
     } catch (err) {
-      message = err.message;
+      message = errorMessage(err);
     } finally {
       pending = false;
       update();
     }
   }
-  const at = (t) => Math.round(t * source.fps);
+  const at = (t: number) => Math.round(t * source.fps);
   const range = () => ({ start: at(current().start), end: at(current().end) });
-  $("split").onclick = () => change("split", { start: at(current().time) });
-  $("remove-range").onclick = () => change("remove", range());
-  $("keep-range").onclick = () => change("keep", range());
-  $("original").onclick = () => change("reset");
-  $("undo-cut").onclick = () => {
-    ({ cuts, ids, index } = history.pop());
+  $("split", "button").onclick = () => change({ op: "split", start: at(current().time) });
+  $("remove-range", "button").onclick = () => change({ op: "remove", ...range() });
+  $("keep-range", "button").onclick = () => change({ op: "keep", ...range() });
+  $("original", "button").onclick = () => change({ op: "reset" });
+  $("undo-cut", "button").onclick = () => {
+    const previous = history.pop();
+    if (!previous) return;
+    ({ cuts, ids, index } = previous);
     draw();
   };
-  $("discard-cut").onclick = () => {
+  $("discard-cut", "button").onclick = () => {
     history.length = 0;
     cuts = source.segments;
     ids = source.ids;
     draw();
   };
-  $("left").onclick = () => change("move", { index: index - 1 });
-  $("right").onclick = () => change("move", { index: index + 1 });
-  $("duplicate").onclick = () => change("duplicate");
-  $("remove-clip").onclick = () => change("delete");
-  $("cut-fields").onsubmit = (e) => {
+  $("left", "button").onclick = () => change({ op: "move", index: index - 1 });
+  $("right", "button").onclick = () => change({ op: "move", index: index + 1 });
+  $("duplicate", "button").onclick = () => change({ op: "duplicate" });
+  $("remove-clip", "button").onclick = () => change({ op: "delete" });
+  $("cut-fields", "form").onsubmit = (e) => {
     e.preventDefault();
-    change("trim", {
-      start: $("in-frame").valueAsNumber,
-      end: $("out-frame").valueAsNumber,
+    change({
+      op: "trim",
+      start: $("in-frame", "input").valueAsNumber,
+      end: $("out-frame", "input").valueAsNumber,
     });
   };
-  $("save-cut").onclick = async () => {
+  $("save-cut", "button").onclick = async () => {
     video.pause();
     saving = true;
     update();
@@ -202,12 +202,12 @@ function setupTimeline({ video, current, select, controls, layers }) {
     } catch (err) {
       saving = false;
       update();
-      message = err.message;
+      message = errorMessage(err);
     }
   };
   return {
     hasDraft: () => (dirty() || pending) && !saving,
-    load(meta, rev) {
+    load(meta: Metadata, rev: string) {
       const resetSelection = saving;
       source = meta.timeline;
       version = rev;
@@ -223,7 +223,7 @@ function setupTimeline({ video, current, select, controls, layers }) {
       return resetSelection;
     },
     update,
-    clipAt(time) {
+    clipAt(time: number) {
       if (!source) return null;
       let f = Math.floor(time * source.fps + 1e-7);
       for (const [i, [a, b]] of source.segments.entries()) {
@@ -232,7 +232,7 @@ function setupTimeline({ video, current, select, controls, layers }) {
       }
       return source.ids.at(-1);
     },
-    status(s) {
+    status(s: Status) {
       busy = s.busy;
       if (s.error) saving = false;
       update();

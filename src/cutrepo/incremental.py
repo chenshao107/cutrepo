@@ -15,7 +15,7 @@ from . import documents
 
 def preview_cache(*, depends_on=(), params=None, version=1):
     """Declare deterministic build/processor inputs without wrapping user code."""
-    if isinstance(depends_on, (str, Path)):
+    if isinstance(depends_on, (str, os.PathLike)):
         depends_on = (depends_on,)
     dependencies = tuple(depends_on)
 

@@ -33,6 +33,9 @@ class MediaSource:
     def __init__(self, path):
         object.__setattr__(self, 'path', Path(path).expanduser().absolute())
 
+    def __fspath__(self):
+        return str(self.path)
+
     @cached_property
     def info(self):
         from moviepy.video.io.ffmpeg_reader import ffmpeg_parse_infos

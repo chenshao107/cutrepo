@@ -11,6 +11,7 @@ import uuid
 
 from . import audio, layers, locations
 from . import scene
+from .assets import Assets
 from .timeline import Timeline
 from . import ui
 
@@ -95,6 +96,7 @@ class Project:
 
     def __init__(self, meta, state=None, *, store=None):
         self.store = store or scene.Store()
+        self.assets = Assets(self.store.root)
         self._data, self.revision = state or self.store.read()
         self._meta = meta
         self.timeline = Timeline(**meta['timeline'])

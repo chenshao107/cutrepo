@@ -119,9 +119,14 @@ class SourceSequence:
         self.language = language
         self.cues = {}
         self.renderer = render if cache else None
-        if isinstance(depends_on, (str, Path)):
+        from .media import MediaSource
+        if isinstance(depends_on, (str, Path, MediaSource)):
             depends_on = (depends_on,)
-        self.dependencies = [project_file(dep) for dep in depends_on]
+        self.dependencies = [dep.path if isinstance(dep, MediaSource) else project_file(dep)
+                             for dep in depends_on]
+        for dep in self.dependencies:
+            if dep.is_absolute():
+                track_file(dep)
         origin = locations.function(render)
         if origin:
             project_file(origin['path'])

@@ -124,6 +124,19 @@ def main():
             cmd.add_argument('--preview', action='store_true')
             for option in ('frame', 'start', 'end'):
                 cmd.add_argument('--'+option, type=float)
+    assets = commands.add_parser('assets', help='登记、查看或找回工程素材')
+    actions = assets.add_subparsers(dest='action', required=True)
+    for name in ('add', 'list', 'relink'):
+        action = actions.add_parser(name)
+        action.add_argument('--project', default='.', type=Path)
+        if name == 'add':
+            action.add_argument('name')
+            action.add_argument('file', type=Path, help='相对于当前终端目录')
+            action.add_argument('--replace', action='store_true', help='接受不同内容的新版本')
+        elif name == 'relink':
+            action.add_argument('names', nargs='*', help='默认检查全部素材')
+            action.add_argument('--search', action='append', type=Path, default=[],
+                                help='递归查找并修复清单，可多次指定')
     notes = commands.add_parser('notes', help='读取或归档工程的审片反馈')
     actions = notes.add_subparsers(dest='action', required=True)
     for name in ('list', 'resolve'):
@@ -133,6 +146,30 @@ def main():
             action.add_argument('ids', nargs='+', help='已完成的反馈 ID')
     args = parser.parse_args()
     try:
+        if args.command == 'assets':
+            from .assets import Assets
+            items = Assets(args.project)
+            if not (items.root / 'main.py').is_file():
+                raise ValueError(f'找不到工程 {items.root}/main.py')
+            if args.action == 'add':
+                result = items.add(args.name, args.file.expanduser().resolve(strict=True),
+                                   replace=args.replace)
+            elif args.action == 'list':
+                result = items.entries()
+            else:
+                result = {}
+                failed = False
+                roots = [p.expanduser().resolve() for p in args.search]
+                for name in args.names or items.entries():
+                    try:
+                        result[name] = str(items.resolve(name, search=roots))
+                    except (OSError, ValueError) as exc:
+                        failed = True
+                        result[name] = {'error': str(exc)}
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return int(failed)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return
         if args.command == 'notes':
             from . import feedback
             root = args.project.expanduser().resolve()

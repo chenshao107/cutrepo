@@ -340,7 +340,7 @@ export function setupControls({
     for (const editor of editors.splice(0)) editor.destroy();
     sourcePending = false;
     saving = dirty = false;
-    $("tools").hidden = $("hierarchy").hidden = !list.length && !hasLayers;
+    $("hierarchy").hidden = !list.length && !hasLayers;
     values = Object.fromEntries(list.map((s) => [s.id, s.value]));
     panel.replaceChildren();
     $("objects").replaceChildren();

@@ -527,3 +527,18 @@ header > :not(#title) {
 #locations button[data-target^="覆盖"] { color: #ffd087; }
 #locations small { overflow-wrap: anywhere; }
 #locations small:empty { display: none; }
+
+#no-selection { font-size: 13px; overflow-wrap: anywhere; }
+#project-form { display: grid; gap: 9px; margin: 12px 0; }
+#project-form h2 { margin: 4px 0 0; }
+#project-form label:not([hidden]) { display: flex; align-items: center; justify-content: space-between; }
+#project-form input, #project-form select {
+  color: inherit; background: #17191e; border: 1px solid #40444d;
+  border-radius: 5px; padding: 4px; font: inherit; width: 148px;
+}
+#project-form input { width: 66px; }
+#project-form input:disabled { opacity: .55; }
+#project-form button { padding: 6px 9px; font-size: 12px; }
+#project-form small { line-height: 1.55; color: #adb6c7; }
+#project-info { color: #ffd596; }
+#delivery-file { color: var(--mint); }

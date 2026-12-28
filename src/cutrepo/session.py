@@ -1,8 +1,10 @@
 """A project session owns its watcher, render jobs, review files and revision."""
 import base64
 import json
+from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 import time
 
@@ -13,7 +15,8 @@ from .worker import Worker, terminate
 
 def plate(state):
     track = state['timeline']
-    return (state['parameters'], timeline.Timeline.from_data(track).document() if track else None)
+    visual = {k: v for k, v in state.get('settings', {}).items() if k not in ('crf', 'preset')}
+    return (visual, state['parameters'], timeline.Timeline.from_data(track).document() if track else None)
 
 
 def atomic_json(path, value):
@@ -23,10 +26,11 @@ def atomic_json(path, value):
 
 
 def layer_data(project):
-    return dict(layerRevision=project.revision, layerValues=project.values)
+    return dict(layerRevision=project.revision, layerValues=project.values,
+                settings=project.settings.values(), fpsLocked=project.fps_locked)
 
 
-EDIT_ROUTES = {'/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
+EDIT_ROUTES = {'/settings', '/defaults', '/export', '/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
 
 
 class Session:
@@ -36,7 +40,7 @@ class Session:
         self.worker = Worker(root)
         self.decode_audio = audio.decoder()
         self.status = dict(busy=True, error=None)
-        self.job = None
+        self.job = self.export_job = None
         self.playhead = None
         self.dependencies = set()
         self.lock = Lock()
@@ -49,6 +53,7 @@ class Session:
             self.closed.set()
             job = self.job
         terminate(job)
+        terminate(self.export_job)
         self.worker.reload(None, False)
         self.thread.join(timeout=4)
 
@@ -150,7 +155,19 @@ class Session:
         status = self.status
         project = self.current_project(data)
         result = {'ok': True}
-        if path == '/stickers':
+        if path == '/settings':
+            project.configure(**data['values'])
+        elif path == '/defaults':
+            from .settings import save_defaults
+            save_defaults(project.settings)
+            return result
+        elif path == '/export':
+            if status.get('delivery', {}).get('busy'):
+                raise ValueError('已有导出任务')
+            status['delivery'] = dict(busy=True)
+            Thread(target=self.export, args=(project,), daemon=True).start()
+            return result
+        elif path == '/stickers':
             if 'remove' in data or 'duplicate' in data:
                 key = data.get('remove', data.get('duplicate'))
                 if key not in project.values:
@@ -178,8 +195,37 @@ class Session:
                 focus = project.edit(**data['command'])
                 return dict(timeline=project.timeline.data(), selected=focus.id)
         project.save()
-        if path in ('/timeline', '/parameters'):
+        if path in ('/timeline', '/parameters', '/settings'):
             status.update(busy=plate(self.store.read()[0]) != status['plate'], error=None)
         else:
             result.update(layer_data(project))
         return result
+
+    def export(self, project):
+        from .cli import publish
+        folder = self.store.root / 'output'
+        names = dict(delivery='final.mp4', review='review.mp4', lossless='master.mkv')
+        name = names[project.settings.preset]
+        try:
+            folder.mkdir(exist_ok=True)
+            if folder.is_symlink():
+                raise ValueError('导出目录不能是符号链接')
+            with TemporaryDirectory(dir=folder, prefix='.cutrepo-') as tmp:
+                staged = Path(tmp) / name
+                with self.lock:
+                    if self.closed.is_set():
+                        return
+                    job = self.export_job = subprocess.Popen(
+                        [sys.executable, '-B', '-m', 'cutrepo.render', str(staged),
+                         '--revision', project.revision], cwd=self.store.root,
+                        start_new_session=True, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE, text=True)
+                _, errors = job.communicate()
+                if job.returncode:
+                    raise RuntimeError(errors[-1200:] or '导出失败')
+                result = dict(file=publish(staged, folder/name).name)
+        except Exception as exc:
+            result = dict(error=str(exc))
+        with self.lock:
+            self.export_job = None
+            self.status['delivery'] = dict(busy=False, **result)

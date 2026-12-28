@@ -133,7 +133,17 @@ export interface LayerInfo {
   component?: { name: string; fields: (Range & { id: string; label: string })[] } | null;
 }
 export type Motion = [dx: number, dy: number, scale: number, rotation: number, opacity: number][];
+export interface ProjectSettings {
+  width: number;
+  height: number;
+  fps: number;
+  background: string;
+  preview_height: number;
+  preset: "delivery" | "review" | "lossless";
+  crf: number;
+}
 export interface Metadata {
+  settingsDefaults: ProjectSettings;
   title: string;
   duration: number;
   fps: number;
@@ -160,6 +170,9 @@ interface Progress {
 export interface ReadyStatus extends Progress, LayerState {
   version: string;
   meta: Metadata;
+  settings: ProjectSettings;
+  fpsLocked: boolean;
+  delivery?: { busy: boolean; file?: string; error?: string };
   motion?: Record<string, Motion>;
   layerError?: false;
 }

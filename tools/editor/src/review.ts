@@ -1,3 +1,4 @@
+import { setupSettings } from "./settings";
 import { $, errorMessage } from "./dom";
 import { iconButton } from "./icons";
 import { setupFeedback } from "./feedback";
@@ -55,6 +56,10 @@ const controls = setupControls({
 });
 const layers = setupLayers({ video: v, seek, current: state, controls, changed: draw });
 const cuts = setupTimeline({ video: v, current: state, select, controls, layers });
+const settings = setupSettings(
+  () => { controls.clear(); layers.clear(); },
+  () => controls.dirty() || layers.dirty() || cuts.hasDraft(),
+);
 const showLocations = setupLocations({ video: v, current: state, cue: layers.cue });
 const feedback = setupFeedback({
   video: v,
@@ -313,7 +318,7 @@ function load(s: ReadyStatus) {
   document.title = m.title + " · CutRepo";
   $("title").textContent = m.title;
   $("total").textContent = "/ " + fmt(D);
-  $("spec").textContent = m.size.join(" × ") + "  /  " + F + " FPS";
+  $("spec").textContent = m.canvas.join(" × ") + " · " + F + " FPS · 预览 " + m.size[1] + "p";
   $("ticks").replaceChildren(
     ...Array.from({ length: 6 }, (_, i) => {
       let x = document.createElement("span");
@@ -368,6 +373,7 @@ async function poll(): Promise<void> {
     layers.status(s);
     controls.status(s);
     cuts.status(s);
+    if (s.version && !s.layerError) settings(s);
     feedback.update(s);
   } catch {
     $("status").textContent = "● 连接中断";

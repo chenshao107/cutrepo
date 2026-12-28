@@ -1338,7 +1338,7 @@ export function setupLayers({
         begin(e, item, (e.target instanceof HTMLElement && e.target.dataset.op) || "move");
       return bind(item);
     });
-    $("tools").hidden = $("hierarchy").hidden = !m.controls.length && !items.length;
+    $("hierarchy").hidden = !m.controls.length && !items.length;
     overlay.classList.toggle(
       "live-composite",
       items.some((item) => item.kind !== "audio" && item.media?.live),

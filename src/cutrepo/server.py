@@ -92,6 +92,14 @@ class Handler(BaseHTTPRequestHandler):
                     if path.is_file():
                         return self.reply(path.read_bytes(), 'image/jpeg')
             return self.send_error(404)
+        if self.path == '/export':
+            name = status.get('delivery', {}).get('file')
+            folder = self.session.store.root / 'output'
+            if name and not folder.is_symlink():
+                path = folder / name
+                if path.is_file() and not path.is_symlink():
+                    return self.video(path, download=True)
+            return self.send_error(404)
         if self.path == '/status':
             with self.session.lock:
                 data = dict(status, notes=feedback.pending(self.session.store.cache),
@@ -133,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.video(path)
         self.send_error(404)
 
-    def video(self, path):
+    def video(self, path, download=False):
         # Browser seeking requires HTTP byte ranges.
         with path.open('rb') as src:
             size = os.fstat(src.fileno()).st_size
@@ -143,7 +151,9 @@ class Handler(BaseHTTPRequestHandler):
             if start > end:
                 return self.send_error(416)
             self.send_response(206 if match else 200)
-            self.send_header('Content-Type', 'video/mp4')
+            self.send_header('Content-Type', 'video/x-matroska' if path.suffix == '.mkv' else 'video/mp4')
+            if download:
+                self.send_header('Content-Disposition', f'attachment; filename="{path.name}"')
             self.send_header('Accept-Ranges', 'bytes')
             if match:
                 self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
@@ -234,7 +244,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(self.session.worker.request(data['version'], 'motion', info['prototype'], params))
             if self.path in EDIT_ROUTES:
                 with self.session.lock:
-                    result = self.session.edit_project(self.path, data)
+                    try:
+                        result = self.session.edit_project(self.path, data)
+                    except scene.Conflict:
+                        raise
+                    except ValueError as exc:
+                        if self.path in ('/settings', '/defaults', '/export'):
+                            return self.reply({'error': str(exc)}, code=422)
+                        raise
                 return self.reply(result)
             if self.path == '/frame':
                 try:

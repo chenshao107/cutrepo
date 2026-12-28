@@ -323,6 +323,7 @@
     <a href="/" class="logo" title="返回工程列表"><i></i>CutRepo</a><a href="/" class="back">工程列表</a>
     <small> / </small><b id="title">本地审片</b><small>main.py</small
     ><span class="right" id="status">● 正在连接</span>
+    <button id="project-open">工程设置 / 导出</button>
   </header>
   <main>
     <div id="hierarchy" class="panel" hidden>
@@ -450,7 +451,7 @@
       </p>
     </section>
     <aside>
-      <div id="tools" hidden>
+      <div id="tools">
         <div class="row">
           <small>INSPECTOR</small>
           <button id="pin" data-icon="pin" class="right" aria-pressed="false" hidden>
@@ -543,9 +544,45 @@
           </div>
           <div id="groups"></div>
         </div>
-        <p id="no-selection" class="muted">
-          选择一个工程对象，查看和调整它的参数。
-        </p>
+        <section id="no-selection" hidden>
+          <form id="project-form">
+            <h2>工程画布</h2>
+            <label>构图<select id="format">
+              <option value="1920x1080">横屏 16∶9</option>
+              <option value="1080x1920">竖屏 9∶16</option>
+              <option value="1080x1080">方形 1∶1</option>
+              <option value="">自定义尺寸</option>
+            </select></label>
+            <label>宽 × 高<span><input name="width" aria-label="宽" type="number" required min="1" max="16384"> × <input name="height" aria-label="高" type="number" required min="1" max="16384"></span></label>
+            <label>帧率 FPS<input name="fps" type="number" required min="0.001" max="240" step="any"></label>
+            <small id="fps-lock" hidden>已有按帧编辑，帧率已锁定。</small>
+            <label>留白背景<input name="background" type="color"></label>
+            <label>预览高度上限<select name="preview_height">
+              <option value="360">360p</option><option value="540">540p</option>
+              <option value="720">720p</option><option value="1080">1080p</option>
+            </select></label>
+            <h2>导出</h2>
+            <label>预设<select name="preset">
+              <option value="delivery">发布 · MP4</option>
+              <option value="review">审片 · MP4</option>
+              <option value="lossless">无损 · MKV</option>
+            </select></label>
+            <label id="quality">CRF · 越小越清晰<input name="crf" type="number" required min="0" max="51"></label>
+            <small id="codec"></small>
+            <div class="row">
+              <button type="button" id="project-reset">恢复脚本值</button>
+              <button type="button" id="project-discard">撤销</button>
+              <button class="right" id="project-save">应用</button>
+            </div>
+            <div class="row">
+              <button type="button" id="project-defaults">设为新工程默认</button>
+              <button type="button" class="primary right" id="project-export">导出成片</button>
+            </div>
+          </form>
+          <div id="project-info" role="status"></div>
+          <div id="delivery-state" role="status"></div>
+          <a id="delivery-file" href="./export" download hidden></a>
+        </section>
         <div id="commit" class="row" hidden>
           <button id="discard" disabled>撤销全部试调</button>
           <button id="apply" class="primary right" disabled>

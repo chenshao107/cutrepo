@@ -26,7 +26,53 @@ CutRepo 是一个独立运行的 Python 视频创作环境。人和 Coding Agent
 
 画面上的位置、大小和时间区间保留直接拖拽。需要同时调整多个效果时，可以提供「冲击力」这样的语义控件。普通样式写在源码里即可。每个属性只保留一个生效值，避免表单和源码互相覆盖。
 
-**正式交付默认无损。** 按[交付准则](AGENTS.md#正式交付)，从原素材直接合成，保留最终画面和混音的精度。只有用户明确要求时才交付有损版本。网页预览可使用低分辨率代理。下文的 `cutrepo render` 常规 MP4 示例使用有损 H.264/AAC，不能作为无损母版。
+## 画布、预览与交付
+
+新工程默认 **1920×1080、30 fps**，网页预览最高 540p，正式导出使用高质量 MP4。旧工程没有声明画布时沿用 `build()` 的尺寸和帧率。预览清晰度只影响编辑，所有成片都从工程原件合成。
+
+点击网页顶部「工程设置 / 导出」或取消对象选择。右侧可以设置构图、自定义尺寸、帧率、留白颜色、预览高度和导出预设。点击「应用」保存到 `scene.json`。单改导出参数不会重建预览。「恢复脚本值」需再点「应用」。网页导出写入工程的 `output/`，重名会自动另存，可点击结果下载。导出期间保持工程服务运行。
+
+| 预设 | 视频 | 有声音时的音频 |
+| --- | --- | --- |
+| delivery 发布 | MP4，画布尺寸，H.264 medium，CRF 18，BT.709，yuv420p | AAC 48 kHz，256 kbps |
+| review 审片 | MP4，高度最高 540，H.264 veryfast，CRF 23 | AAC 48 kHz，128 kbps |
+| lossless 无损母版 | MKV，FFV1，保留合成后的 8 位 RGB | PCM float32，沿用混音采样率 |
+
+MP4 会将奇数宽高补到偶数。无损针对最终合成结果，文件通常很大。以下命令在作品目录运行，命令行参数仅覆盖本次导出。
+
+```bash
+cutrepo render output/final.mp4
+cutrepo render output/high.mp4 --preset delivery --crf 16
+cutrepo render output/review.mp4 --preset review
+cutrepo render output/master.mkv --preset lossless
+```
+
+第一条沿用工程预设，选了无损时请用 .mkv。编辑代理使用独立的 `--preview`。详细要求见[交付准则](AGENTS.md#正式交付)。
+
+在 main.py 顶层声明画布，脚本在布局前就能读到用户调整。支持 `Canvas.landscape()`、`Canvas.portrait()`、`Canvas.square()` 和任意自定义尺寸。
+
+```python
+from cutrepo import Canvas, ui
+canvas = ui.canvas(Canvas(1920, 1080, fps=30, background="#101418"))
+x, y = canvas.point(0.5, 0.85)
+PREVIEW_HEIGHT = 540
+EXPORT_PRESET = "delivery"
+EXPORT_CRF = 18
+```
+
+若底片比例不同，会等比居中补边，保留完整画面。绝对坐标图层仍按工程像素定位，改构图后需复查。已有切点、导入贴图或按帧保存的时间调整会锁定帧率。
+
+Agent 在工程外部使用同一份设置，改完画布后重新打开工程再编辑图层或时间线。
+
+```python
+from cutrepo import Project
+p = Project.open("作品目录")
+print(p.canvas, p.settings)
+p.configure(preview_height=720, preset="delivery", crf=17)
+p.save()
+```
+
+点击「设为新工程默认」将当前已应用的设置保存到 `~/.config/cutrepo/defaults.json`，遵循 XDG_CONFIG_HOME。也可用 `cutrepo.settings.save_defaults(p.settings)`。创建时将偏好写入新工程脚本，此后换机器或修改个人偏好均不影响已有工程。
 
 ## 安装与启动
 
@@ -580,9 +626,9 @@ cutrepo render output/frame.png --frame 4.1
 
 当前选区写入 `.review/state.json`，待办写入 `.review/notes.json`，已处理的意见保存在 `.review/notes-archive.json`。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段最高 540p 的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出使用 H.264/AAC。请只运行信任的工程。长回放用原片时间区间定位，按需解码。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
+服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段按工程预览高度限制的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出按所选预设编码。请只运行信任的工程。长回放用原片时间区间定位，按需解码。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
-运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py`、`python3 tests/test_source_editor.py`、`python3 tests/test_audio.py` 和 `python3 tests/test_feedback.py`。五组测试使用临时工程，前两组分别监听 18787 和 18789，可用 `CHROMIUM` 指定浏览器路径。后三组使用临时端口，可用 `CUTREPO_CHROMIUM` 指定浏览器路径。
+运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py`、`python3 tests/test_source_editor.py`、`python3 tests/test_audio.py` 、`python3 tests/test_feedback.py` 和 `python3 tests/test_settings.py`。六组测试使用临时工程，前两组分别监听 18787 和 18789，可用 `CHROMIUM` 指定浏览器路径。后四组使用临时端口，可用 `CUTREPO_CHROMIUM` 指定浏览器路径。
 
 ## 开发网页前端
 

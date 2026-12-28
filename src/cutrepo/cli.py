@@ -89,7 +89,7 @@ def render(args):
     with TemporaryDirectory(dir=dest.parent, prefix='.cutrepo-') as folder:
         staged = Path(folder) / ('render' + dest.suffix)
         command = [sys.executable, '-B', '-m', 'cutrepo.render', str(staged)]
-        for option in ('frame', 'start', 'end'):
+        for option in ('frame', 'start', 'end', 'preset', 'crf'):
             if getattr(args, option) is not None:
                 command.extend(['--'+option, str(getattr(args, option))])
         if args.preview:
@@ -121,7 +121,10 @@ def main():
         if name == 'render':
             cmd.add_argument('--project', default='.', type=Path)
             cmd.add_argument('output', type=Path)
-            cmd.add_argument('--preview', action='store_true')
+            cmd.add_argument('--preview', action='store_true', help='生成编辑预览和元数据')
+            cmd.add_argument('--preset', choices=['delivery','review','lossless'],
+                             help='发布 MP4、审片 MP4、无损 MKV，默认使用工程设置')
+            cmd.add_argument('--crf', type=int, help='发布 MP4 质量 0–51，越小质量越高')
             for option in ('frame', 'start', 'end'):
                 cmd.add_argument('--'+option, type=float)
     assets = commands.add_parser('assets', help='登记、查看或找回工程素材')

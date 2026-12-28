@@ -185,6 +185,10 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         root = Path(tmp)
+        # Both media fixtures use explicit 24 fps frame numbers and seek offsets.
+        os.environ['XDG_CONFIG_HOME'] = tmp
+        (root/'cutrepo').mkdir()
+        (root/'cutrepo/defaults.json').write_text(json.dumps(dict(width=1280, height=720, fps=24)))
         proc = subprocess.Popen([CLI,'serve','--port','18789'], cwd=root,
                                 env=dict(os.environ, XDG_DATA_HOME=tmp))
         try:

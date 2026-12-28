@@ -25,9 +25,24 @@ _values = None
 _control_revision = 0
 
 
-def bind(parameters):
+_settings_patch = {}
+_canvas_default = None
+
+
+def canvas(default):
+    """Resolve project overrides before module-level layer declarations."""
+    global _canvas_default
+    from .settings import Canvas, Settings
+    if _canvas_default is not None or not isinstance(default, Canvas):
+        raise ValueError('工程只能声明一个 Canvas')
+    _canvas_default = default
+    return Settings(default).updated(_settings_patch).canvas
+
+
+def bind(parameters, settings=None):
     """Bind declarations and already loaded controls to one scene snapshot."""
-    global _values
+    global _values, _settings_patch, _canvas_default
+    _settings_patch, _canvas_default = settings or {}, None
     _values = parameters.copy()
     update({s['id']: parameters.get(s['id'], s['default']) for s in describe()})
 

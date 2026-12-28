@@ -108,6 +108,31 @@ class Project:
         obj = self.objects[key] = Object(self, key, kind, name, **info)
         return obj
 
+    @property
+    def settings_defaults(self):
+        from .settings import Settings
+        return Settings().updated(self._meta.get('settingsDefaults', {}))
+
+    @property
+    def settings(self):
+        return self.settings_defaults.updated(self._data.get('settings', {}))
+
+    @property
+    def canvas(self):
+        return self.settings.canvas
+
+    @property
+    def fps_locked(self):
+        return bool(self.timeline.document() or self._data['images'] or
+                    any({'start', 'end', 'in_point'} & set(v) for v in self._data['overrides'].values()))
+
+    def configure(self, **changes):
+        settings = self.settings.updated(changes)
+        if settings.canvas.fps != self.timeline.fps and self.fps_locked:
+            raise ValueError('已有切点或按帧保存的图层，请先迁移时间数据再修改帧率')
+        defaults = self.settings_defaults.values()
+        self._data['settings'] = {k:v for k,v in settings.values().items() if defaults[k] != v}
+
     def _index(self):
         self.objects, self.layers, self.audio, self.values = {}, [], [], {}
         self._tracks = {}
@@ -376,6 +401,9 @@ class Project:
         return self.objects[key]
 
     def save(self):
+        if ('settingsDefaults' in self._meta and self.fps_locked
+                and self.settings.canvas.fps != self.timeline.fps):
+            raise ValueError('修改帧率后请保存并重新打开工程，再按帧编辑')
         self._data['timeline'] = self.timeline.document()
         self.revision = self.store.save(self._data, self.revision)
         return self.revision

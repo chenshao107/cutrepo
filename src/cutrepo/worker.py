@@ -61,8 +61,8 @@ def serve(pipe):
                             composed = clip
                         revision = state[1]
                 image = preview_image(composed if live else clip, t)
-                if image.height > 540:
-                    image.thumbnail((image.width, 540))
+                if image.height > project.settings.preview_height:
+                    image.thumbnail((image.width, project.settings.preview_height))
                 buf = BytesIO()
                 image.convert('RGB').save(buf, 'JPEG', quality=89)
                 pipe.send_bytes(b'I' + buf.getvalue())

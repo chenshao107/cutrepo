@@ -30,8 +30,15 @@ def create(root):
     root.mkdir(parents=True, exist_ok=True)
     if any(root.iterdir()):
         raise ValueError('新工程需使用空目录，已有工程请直接打开')
+    from .settings import Settings, new_settings
+    prefs = new_settings()
+    template = (Path(__file__).parent/'templates/main.py').read_text()
+    if prefs != Settings():
+        template = template.replace('Canvas.landscape()', repr(prefs.canvas))
+        template += (f'\nPREVIEW_HEIGHT = {prefs.preview_height}\n'
+                     f'EXPORT_PRESET = {prefs.preset!r}\nEXPORT_CRF = {prefs.crf}\n')
     with (root/'main.py').open('x') as target:
-        target.write((Path(__file__).parent/'templates/main.py').read_text())
+        target.write(template)
 
 
 class Library:

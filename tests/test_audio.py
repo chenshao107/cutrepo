@@ -107,7 +107,7 @@ class AudioTest(unittest.TestCase):
             subprocess.run([sys.executable, '-m', 'cutrepo.render', 'test.mp4', *args],
                            cwd=self.root, check=True)
             pcm = subprocess.check_output([FFMPEG_BINARY,'-v','error','-i',str(self.root/'test.mp4'),
-                                          '-f','f32le','pipe:1'])
+                                          '-ar',str(RATE),'-f','f32le','pipe:1'])
             return np.frombuffer(pcm, dtype='<f4').reshape(-1,2)
         encoded = export()
         reference = audio.Mixer(self.p, read).samples(np.arange(5*RATE))

@@ -17,7 +17,12 @@ def render():
     parser.add_argument('--preview', action='store_true')
     parser.add_argument('--interactive', action='store_true',
                         help='Write a clean preview plate and separate browser layers')
+    parser.add_argument('--preset', choices=['delivery', 'review', 'lossless'])
+    parser.add_argument('--crf', type=int)
+    parser.add_argument('--revision', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if (args.preview or args.frame is not None) and (args.preset or args.crf is not None):
+        parser.error('预设和 CRF 仅用于成片导出')
     if args.interactive and not args.preview:
         parser.error('--interactive requires --preview')
     with documents.track_inputs() as inputs:
@@ -32,6 +37,8 @@ def run(args, parser):
     cache = Preview(Path('.review')) if args.interactive else None
     project, source, stack = build()
     try:
+        if args.revision and args.revision != project.revision:
+            parser.error('工程已更新，请重新导出')
         export(args, parser, project, source, stack, cache)
     finally:
         stack.close()
@@ -51,13 +58,18 @@ def export(args, parser, project, source, stack, cache):
     dest = args.output
     dest.parent.mkdir(parents=True, exist_ok=True)
     canvas = list(map(int, source.size))
+    options = project.settings.updated({k:v for k,v in
+        {'preset': args.preset, 'crf': args.crf}.items() if v is not None})
+    if args.crf is not None and options.preset != 'delivery':
+        parser.error('--crf 仅适用于 delivery')
+    height = options.preview_height
     if args.interactive:
         if args.focus is not None and 0 <= args.focus < edit.length / edit.fps:
             # The focused frame always uses the new composition, even on a plate hit.
             try:
                 composed = stack.apply(edit.apply(source), project=project)
                 image = preview_image(composed, args.focus)
-                image.thumbnail((960, 540))
+                image.thumbnail((image.width, height))
                 tmp = dest.with_suffix('.focus.tmp')
                 image.save(tmp, 'JPEG', quality=90)
                 tmp.replace(dest.with_suffix('.focus.jpg'))
@@ -89,13 +101,16 @@ def export(args, parser, project, source, stack, cache):
             parser.error('invalid time range')
         if args.start or args.end is not None:
             clip = clip.subclipped(args.start, end)
-        if args.preview and clip.h > 540:
-            clip = clip.resized(height=540)
+        if not args.preview:
+            from .delivery import encode as deliver
+            return deliver(clip, dest, options)
+        if clip.h > height:
+            clip = clip.resized(height=height)
         # VS Code's integrated browser decodes H.264 but can silently drop AAC.
-        audio, suffix = ('libmp3lame', '.tmp.mp3') if args.preview else ('aac', '.tmp.m4a')
+        audio, suffix = 'libmp3lame', '.tmp.mp3'
         clip.write_videofile(str(dest), codec='libx264', audio_codec=audio,
                              temp_audiofile=str(dest.with_suffix(suffix)),
-                             preset='ultrafast' if args.preview else 'medium',
+                             preset='ultrafast',
                              ffmpeg_params=['-pix_fmt','yuv420p','-movflags','+faststart',
                                             '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
                              logger=None)
@@ -108,12 +123,14 @@ def export(args, parser, project, source, stack, cache):
 
     if args.interactive and args.frame is None:
         key = plate_key(main.build, source, edit, args, cache.controls)
+        if key is not None:
+            key = (key, height, options.canvas.background)
         info = cache.files('plate', key, [dest, dest.with_suffix('.jpg')], encode)
     else:
         info = encode()
     if args.preview and info:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
-                    canvas=canvas, audio=project._meta['audio'],
+                    canvas=canvas, settingsDefaults=project.settings_defaults.values(), audio=project._meta['audio'],
                     audioClock=dict(rate=sound.RATE, block=sound.BLOCK),
                     layers=stack.meta if args.interactive else [],
                     title=getattr(main, 'TITLE', 'main.py'), **info)

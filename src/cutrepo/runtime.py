@@ -7,6 +7,7 @@ import sys
 from . import layers, ui
 from .project import Project
 from .scene import Store
+from .settings import Canvas, Settings
 from .timeline import Timeline
 
 
@@ -15,17 +16,29 @@ def build():
     if not (store.root / 'main.py').is_file():
         raise FileNotFoundError(f'缺少 {store.root}/main.py')
     state = store.read()
-    ui.bind(state[0]['parameters'])
+    patch = state[0].get('settings', {})
+    ui.bind(state[0]['parameters'], patch)
     import main
     source = main.build()
     try:
-        if not all(v and math.isfinite(v) and v > 0 for v in (source.fps, source.duration)):
+        declared = ui._canvas_default or getattr(main, 'canvas', None)
+        explicit = isinstance(declared, Canvas)
+        fps = declared.fps if explicit else getattr(source, 'fps', None)
+        if not all(v and math.isfinite(v) and v > 0 for v in (fps, source.duration)):
             raise ValueError('build() must return a finite clip with a positive fps')
+        if not explicit:
+            declared = Canvas(*map(int, source.size), float(source.fps))
+        defaults = Settings(declared, getattr(main, 'PREVIEW_HEIGHT', 540),
+                            getattr(main, 'EXPORT_PRESET', 'delivery'), getattr(main, 'EXPORT_CRF', 18))
+        effective = defaults.updated(patch)
+        if explicit or effective.canvas != declared:
+            source = effective.canvas.fit(source)
         edit = Timeline.for_clip(source, state=state[0])
         canvas = list(map(int, source.size))
         stack = layers.Stack(ui.layers, edit, canvas, store.root)
         meta = dict(layers=stack.meta, audio=[s.prepare(edit) for s in ui.sounds],
-                    controls=ui.describe(), timeline=edit.data(), canvas=canvas)
+                    controls=ui.describe(), timeline=edit.data(), canvas=canvas,
+                    settingsDefaults=defaults.values())
         return Project(meta, state, store=store), source, stack
     except Exception:
         source.close()

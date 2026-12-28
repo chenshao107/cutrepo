@@ -209,9 +209,11 @@ def source_layer(id, name, source, *, render, size, language='text', key='main',
 def html(id, name, source, *, size, padding=0, layout=None, **properties):
     """HTML caption or fixed canvas. Path sources default to full document layout."""
     from . import markup, richtext
+    from .incremental import preview_cache
     # Bind at declaration time, just like custom renderers.
     caption = richtext.html_text
 
+    @preview_cache(params=(padding, layout))
     def render(doc):
         if layout or (layout is None and doc.path):
             return markup.draw(doc.text, size=doc.size, kind='html', source_path=doc.path, padding=padding)
@@ -224,7 +226,9 @@ def html(id, name, source, *, size, padding=0, layout=None, **properties):
 def svg(id, name, source, *, size, padding=0, **properties):
     """One static SVG document or a sequence of (key, SVG) cues."""
     from . import markup
+    from .incremental import preview_cache
 
+    @preview_cache(params=padding)
     def render(doc):
         return markup.draw(doc.text, size=doc.size, kind='svg', source_path=doc.path, padding=padding)
 

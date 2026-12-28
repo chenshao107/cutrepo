@@ -1,4 +1,5 @@
 """Render static documents in an isolated, offline Chromium page."""
+from contextvars import copy_context
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -6,7 +7,7 @@ from urllib.parse import quote, unquote, urlsplit
 from PIL import Image
 
 from .richtext import browser
-from .documents import validate_source
+from .documents import track_file, validate_source
 
 
 _ORIGIN = 'https://cutrepo.invalid'
@@ -61,6 +62,7 @@ def _render(root, source_path, size, kind, source, padding):
     page = browser().new_page(viewport=dict(width=size[0], height=size[1]),
                               java_script_enabled=False, offline=True, reduced_motion='reduce')
     address = _ORIGIN + '/' + quote(str(source_path or 'inline.' + kind))
+    context = copy_context()
     failed = []
     doc = {}
 
@@ -71,6 +73,7 @@ def _render(root, source_path, size, kind, source, padding):
                                  headers={'Content-Security-Policy': _CSP})
         path = asset(root, request.url)
         if path and request.resource_type in ('image', 'font', 'stylesheet'):
+            context.run(track_file, path)
             return route.fulfill(path=path, content_type=_TYPES[path.suffix.lower()])
         failed.append(unquote(urlsplit(request.url).path))
         route.abort()

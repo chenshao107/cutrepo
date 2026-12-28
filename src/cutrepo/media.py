@@ -65,6 +65,8 @@ class MediaSource:
         clip.close = reader.close
         if audio and self.info.get('audio_found'):
             clip.audio = _soundtrack(self.path, first / fps, duration)
+        clip._cutrepo_media = (clip.frame_function, getattr(clip.audio, 'frame_function', None),
+                               self.path, (first, stop, fps, crop, size, audio))
         return clip
 
 

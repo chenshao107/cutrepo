@@ -38,6 +38,10 @@ def track_inputs():
         yield inputs
     finally:
         _inputs.reset(token)
+        parent = _inputs.get()
+        if parent is not None:
+            for name, version in inputs.items():
+                parent.setdefault(name, version)
 
 
 def stamp(path):
@@ -114,10 +118,10 @@ class SourceSequence:
         self.size = tuple(size)
         self.language = language
         self.cues = {}
+        self.renderer = render if cache else None
         if isinstance(depends_on, (str, Path)):
             depends_on = (depends_on,)
-        for dependency in depends_on:
-            project_file(dependency)
+        self.dependencies = [project_file(dep) for dep in depends_on]
         origin = locations.function(render)
         if origin:
             project_file(origin['path'])

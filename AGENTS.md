@@ -14,6 +14,7 @@
 
 - 非破坏性编辑。保留只读原件，在 Python 和 scene.json 中描述取段、裁切、变速、缩放、调音与合成。不要把提前裁好或转码的片段、抠图结果、混好的音轨变成必需的工程输入。允许可丢弃并自动重建的代理或缓存。交付前用无缓存工程验证能从原件直接导出，不清空用户的 .review 或反馈。
 - 原片优先使用 MediaSource(path)。主画面用 source.clip(开始秒, 结束秒, fps=30)，局部特写用 ui.video 引用同一 source，crop 是原画左、上、宽、高，size 是处理宽高。需要手调入出点时给 ui.video 和 ui.audio 留 handles=(前秒数, 后秒数)。同一份原声只混一次。保留自由 Python 处理与已有对象 ID。
+- 网页预览按底片、视频叠层、图文和波形增量构建。仅对输入明确且确定性的 build、process、源码渲染器或帧工厂用 `@preview_cache(depends_on=[原件路径, 辅助函数], params=配置)`。函数体以外的文件和辅助代码要显式列出，闭包和全局值放进 params。依赖不明时保留默认重算。改工程逻辑时同步更新声明，用 `cutrepo status .` 的 meta.build 检查命中情况，再以正式导出验证。缓存只占 .review/build/，不可依赖其中的文件。
 - 先读 main.py。它是剪辑源代码，build() 返回 MoviePy Clip。可以自由拆模块、写特效和调用其他工具，不要求把逻辑翻译成轨道 JSON。
 - “这里”“这一帧”“选中的这段”指 .review/state.json 的 time 和 [start, end)，单位为秒，使用成片时间。选中的对象对应可选字段 object，用 ID 查找 Project.open().objects 中的对象。对象可能被锁定，播放头不一定在它的区间内。文件不存在时不要猜测选区。
 - 对照 `cutrepo status .` 的 version、busy 和 error 确认当前显示的是哪版。选区沿用时间码，剪辑改动时长后要结合前后画面判断。旧版反馈不会自动跟随片段位置。

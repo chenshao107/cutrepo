@@ -23,6 +23,15 @@ class TimelineTest(unittest.TestCase):
                                    [.7,0,2/30,2/30+.01,2/30])
         self.assertAlmostEqual(source.duration,1)
 
+    def test_still_does_not_probe_soundtrack(self):
+        track = AudioClip(duration=1, fps=44100)
+        track.nchannels = 2
+        track.frame_function = lambda t: self.fail("unexpected audio decode")
+        source = VideoClip(lambda t: np.zeros((2,2,3)), duration=1).with_fps(30).with_audio(track)
+        clipped = Timeline(30, 30, [[5, 20]]).apply(source)
+        self.assertEqual(clipped.audio.nchannels, 2)
+        self.assertEqual(clipped.get_frame(.1).shape, (2,2,3))
+
     def test_metadata(self):
         edit = Timeline(10,50,[[30,40],[0,20],[30,40]])
         spec = dict(object=dict(start=3,end=4,at=3.5),at=None)

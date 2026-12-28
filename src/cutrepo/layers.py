@@ -96,7 +96,7 @@ def pose(values, sample):
 class ImageSequence:
     """Hold each still until the next cue. Preview cost depends on cues, not fps."""
     def __init__(self, source, fps, duration):
-        sequence = source if isinstance(source, SourceSequence) else None
+        self.sequence = sequence = source if isinstance(source, SourceSequence) else None
         if sequence:
             source = sequence.cues
         if not source or any(type(t) not in (float, int) or not math.isfinite(t) or t < 0
@@ -158,11 +158,41 @@ class ImageSequence:
         # The compositor only reads the source. Avoid a full canvas copy per frame.
         return image if image.mode == "RGBA" else image.convert("RGBA")
 
-    def assets(self, dest, index):
+    def assets(self, dest, index, cache=None):
+        from .incremental import signature
+        # Batch frame factories only when every frame has declared dependencies.
+        if cache and self.sequence is None and all(callable(i) for i in self.images):
+            keys = [signature(i) for i in self.images]
+            if all(k is not None for k in keys):
+                step = self.meta['grid']**2
+                paths = [dest.with_suffix(f'.{index}.png')]
+                paths.extend(dest.with_suffix(f'.{index}.{i//step}.webp')
+                             for i in range(0, len(keys), step))
+                return cache.files('sequence', (keys, self.meta, cache.controls), paths,
+                                   lambda: self._encode(dest, index, cache))
+        self._encode(dest, index, cache)
+
+    def _encode(self, dest, index, cache):
+        from .incremental import fingerprint, signature
+        sequence = self.sequence
+        renderer = None
+        if cache and sequence and sequence.renderer:
+            renderer = signature(sequence.renderer)
+            if renderer is not None:
+                deps = [fingerprint(p) for p in sequence.dependencies]
+                renderer = (renderer, sequence.size, sequence.language, deps, cache.controls)
+
+        def tile(i):
+            cue = self.images[i]
+            if renderer is None or not isinstance(cue, SourceCue):
+                return self.image(i).convert("RGBA")
+            key = (renderer, cue.key, cue.path, cue.default)
+            return cache.image(key, lambda: self.image(i).convert("RGBA"))
+
         def tiles():
             nonlocal thumb
             for i in range(len(self.images)):
-                im = self.image(i).convert("RGBA")
+                im = tile(i)
                 if thumb is None or (not thumb.getbbox() and im.getbbox()):
                     thumb = im
                 yield im
@@ -280,11 +310,11 @@ class Stack:
     def close(self):
         self.readers.close()
 
-    def assets(self, dest):
+    def assets(self, dest, cache=None):
         samples = {}
         for i, (layer, info) in enumerate(zip(self.items, self.meta)):
             if layer.media:
-                layer.media.assets(dest, i)
+                layer.media.assets(dest, i, cache)
             else:
                 layer.image.save(dest.with_suffix(f".{i}.png"))
             if layer.motion is not None:

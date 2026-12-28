@@ -435,6 +435,40 @@ def build():
 - 有原声时 `clip` 按需读取立体声音频。想单独微调时可给 `clip` 传 `audio=False`，再声明 `ui.audio("voice", "原声", live, in_point=220, start=0, end=20, anchor="source")`，避免声音重复。直接传给 `ui.audio` 的普通路径仍限制在工程内。
 - 原片按需解码，顺播复用读取进程，跳切时重新定位。预览生成的底片、波形和 WebP 图块可重建。清理缓存请保留审片反馈和选区记录，勿直接清空整个 `.review/`。
 
+### 增量构建网页预览
+
+保存源码后，CutRepo 仍会执行工程的 `build()` 来获取当前对象和元数据。浏览器使用的底片（含主轨声音）、视频图层、HTML/SVG 各句和独立音轨波形分别检查依赖。修改字幕时，命中缓存的底片可以直接复用。画面位置、旋转和层级由合成阶段处理，移动贴图无需重新抠像。正式导出和命令行 `cutrepo render --preview` 都从工程和原件计算完整画面。
+
+直接返回未经变换的 `MediaSource.clip()`、未加处理函数的 `ui.video`、内置 `green_screen`、`ui.html` 和 `ui.svg` 自动参与复用。任意 Python 函数默认重新计算。对输入明确、结果确定的函数，可用 `@preview_cache` 声明依赖。例如下面的主画面从录播取 10 秒并镜像，绿幕猫单独抠像。
+
+```python
+from cutrepo import MediaSource, preview_cache, ui
+from cutrepo.video import green_screen
+
+live = MediaSource("assets/live.mp4")
+threshold = 22
+
+@preview_cache(params=threshold)
+def cat(rgb):
+    return green_screen(rgb, threshold=threshold)
+
+ui.video("cat", "疑惑猫", "assets/cat.mp4", start=2, end=4,
+         in_point=3, size=(480, 270), process=cat)
+
+def mirror(rgb):
+    return rgb[:, ::-1].copy()
+
+@preview_cache(depends_on=[live.path, mirror])
+def build():
+    return live.clip(220, 230, fps=30).image_transform(mirror)
+```
+
+- 装饰器只为预览生成器提供依赖声明。可标注 `build`、视频 `process`、源码图层的 `render` 和图像序列中的帧工厂。完整的一组帧工厂须全部声明，`functools.partial` 绑定的参数参与判断。自定义源码图层用 `cache=False` 可禁用复用。
+- 框架记录函数源码、控件值及该阶段已知的输入。把额外读取的文件和调用的辅助函数列入 `depends_on`，把闭包值和全局配置放进可 JSON 编码的 `params`。文件按路径、文件标识、大小和时间戳识别。替换外部库或改变未显式记录的环境后，可调高 `version=2`。无法列全依赖、依赖随机数或当前时间的函数请保留默认行为。装饰器不会分析任意 Python 的间接依赖。
+- 主轨切点或原片改变会重建整段底片。视频叠层按声明的区间及两端余量生成缓存。改动一个叠层的裁切会重做该层。图片序列在检查尺寸时仍可能调用首帧函数。网页播放头定位的合成帧、动画参数及图层元数据始终按本次工程重新生成。
+- 在工程目录运行 `cutrepo status .`，查看 `meta.build` 中的耗时、缓存字节数和分项统计。各项 `hit`、`miss`、`skipped` 分别统计复用、重算和未参加缓存的次数。统计时间包含读写，整体还包括执行工程代码等开销。
+- 复用文件单独放在 `.review/build/`，每工程默认上限 512 MiB，成功构建后按最近使用时间淘汰。启动服务前设置 `CUTREPO_PREVIEW_CACHE_MB=0` 可禁用。更换字体、浏览器或解码环境后可在服务空闲时只清理该子目录。保留 `.review/` 下的反馈和选区。
+
 ### 把第二条视频叠在主轨上
 
 例如，成片第 5 至 8 秒需要一个闹钟。从一条绿幕视频的第 1 秒开始取 3 秒，在 `main.py` 声明图层后，可以直接在网页上拖动、旋转、缩放、修剪或复制它。

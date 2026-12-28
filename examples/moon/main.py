@@ -6,7 +6,7 @@ from moviepy import (VideoFileClip, AudioFileClip, CompositeAudioClip,
                      concatenate_videoclips, ImageClip)
 from PIL import ImageColor
 
-from cutrepo import ui
+from cutrepo import preview_cache, ui
 
 ASSETS = Path(__file__).parent / "assets"
 TITLE = "月球迫降"
@@ -66,6 +66,7 @@ def fade_color(get_frame, t):
     return (frame + (mono[..., None] - frame) * (gray.value / 100)).astype("uint8")
 
 
+@preview_cache(depends_on=[ASSETS / "run.mp4", ASSETS / "crash.wav", flash, fade_color])
 def build():
     source = VideoFileClip(str(ASSETS / "run.mp4"), audio=False)
     live = source.subclipped(2, 7.5).transform(flash)

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from . import ui, documents, audio as sound
 from .runtime import build
+from .incremental import Preview, plate_key
 
 
 def render():
@@ -28,9 +29,10 @@ def render():
 
 
 def run(args, parser):
+    cache = Preview(Path('.review')) if args.interactive else None
     project, source, stack = build()
     try:
-        export(args, parser, project, source, stack)
+        export(args, parser, project, source, stack, cache)
     finally:
         stack.close()
         source.close()
@@ -43,18 +45,17 @@ def preview_image(clip, t):
     return Image.fromarray(np.asarray(clip.get_frame(t), dtype=np.uint8)).convert('RGB')
 
 
-def export(args, parser, project, source, stack):
+def export(args, parser, project, source, stack, cache):
     import main
     edit = project.timeline
-    clip = edit.apply(source)
     dest = args.output
     dest.parent.mkdir(parents=True, exist_ok=True)
-    canvas = list(map(int, clip.size))
+    canvas = list(map(int, source.size))
     if args.interactive:
-        if args.focus is not None and 0 <= args.focus < clip.duration:
-            # Publish just the playhead before expensive sprite sheets and encoding.
+        if args.focus is not None and 0 <= args.focus < edit.length / edit.fps:
+            # The focused frame always uses the new composition, even on a plate hit.
             try:
-                composed = stack.apply(clip, project=project)
+                composed = stack.apply(edit.apply(source), project=project)
                 image = preview_image(composed, args.focus)
                 image.thumbnail((960, 540))
                 tmp = dest.with_suffix('.focus.tmp')
@@ -62,46 +63,62 @@ def export(args, parser, project, source, stack):
                 tmp.replace(dest.with_suffix('.focus.jpg'))
             finally:
                 stack.close()
-        stack.assets(dest)
+        cache.controls = {s['id']: s['value'] for s in ui.describe()}
+        stack.assets(dest, cache)
         read = sound.decoder()
         for item in project._meta['audio']:
-            item['peaks'] = sound.waveform(project.store.root, item, edit.fps, read)
+            item['peaks'] = cache.waveform(
+                project.store.root / item['path'], item, edit.fps,
+                lambda: sound.waveform(project.store.root, item, edit.fps, read))
+
+    def encode():
+        # MoviePy transforms can probe a frame or a sample during construction.
+        # A cached base must skip those probes as well as the actual encoding.
+        clip = edit.apply(source)
+        if not args.interactive:
+            clip = stack.apply(clip, project=project)
+        if args.frame is not None:
+            if not 0 <= args.frame < clip.duration:
+                parser.error('frame time outside clip')
+            clip.save_frame(str(dest), t=args.frame)
+            return
+        if not args.interactive and project.audio:
+            clip = sound.Mixer(project, sound.decoder()).apply(clip)
+        end = args.end if args.end is not None else clip.duration
+        if not 0 <= args.start < end <= clip.duration:
+            parser.error('invalid time range')
+        if args.start or args.end is not None:
+            clip = clip.subclipped(args.start, end)
+        if args.preview and clip.h > 540:
+            clip = clip.resized(height=540)
+        # VS Code's integrated browser decodes H.264 but can silently drop AAC.
+        audio, suffix = ('libmp3lame', '.tmp.mp3') if args.preview else ('aac', '.tmp.m4a')
+        clip.write_videofile(str(dest), codec='libx264', audio_codec=audio,
+                             temp_audiofile=str(dest.with_suffix(suffix)),
+                             preset='ultrafast' if args.preview else 'medium',
+                             ffmpeg_params=['-pix_fmt','yuv420p','-movflags','+faststart',
+                                            '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
+                             logger=None)
+        if args.interactive:
+            t = min(clip.duration*.42, max(0, clip.duration-1/clip.fps))
+            cover = preview_image(clip, t)
+            cover.thumbnail((480, 270))
+            cover.save(dest.with_suffix('.jpg'), quality=85)
+        return dict(fps=clip.fps, duration=clip.duration, size=list(map(int, clip.size)))
+
+    if args.interactive and args.frame is None:
+        key = plate_key(main.build, source, edit, args, cache.controls)
+        info = cache.files('plate', key, [dest, dest.with_suffix('.jpg')], encode)
     else:
-        clip = stack.apply(clip, project=project)
-    if args.frame is not None:
-        if not 0 <= args.frame < clip.duration:
-            parser.error('frame time outside clip')
-        clip.save_frame(str(dest), t=args.frame)
-        return
-    if not args.interactive and project.audio:
-        clip = sound.Mixer(project, sound.decoder()).apply(clip)
-    end = args.end if args.end is not None else clip.duration
-    if not 0 <= args.start < end <= clip.duration:
-        parser.error('invalid time range')
-    if args.start or args.end is not None:
-        clip = clip.subclipped(args.start, end)
-    if args.preview and clip.h > 540:
-        clip = clip.resized(height=540)
-    # VS Code's integrated browser decodes H.264 but can silently drop AAC.
-    audio, suffix = ('libmp3lame', '.tmp.mp3') if args.preview else ('aac', '.tmp.m4a')
-    clip.write_videofile(str(dest), codec='libx264', audio_codec=audio,
-                         temp_audiofile=str(dest.with_suffix(suffix)),
-                         preset='ultrafast' if args.preview else 'medium',
-                         ffmpeg_params=['-pix_fmt','yuv420p','-movflags','+faststart',
-                                        '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
-                         logger=None)
-    if args.interactive:
-        t = min(clip.duration*.42, max(0, clip.duration-1/clip.fps))
-        cover = preview_image(clip, t)
-        cover.thumbnail((480, 270))
-        cover.save(dest.with_suffix('.jpg'), quality=85)
-    if args.preview:
+        info = encode()
+    if args.preview and info:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
                     canvas=canvas, audio=project._meta['audio'],
                     audioClock=dict(rate=sound.RATE, block=sound.BLOCK),
                     layers=stack.meta if args.interactive else [],
-                    title=getattr(main, 'TITLE', 'main.py'),
-                    fps=clip.fps, duration=clip.duration, size=list(map(int,clip.size)))
+                    title=getattr(main, 'TITLE', 'main.py'), **info)
+        if args.interactive:
+            data['build'] = cache.report()
         dest.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False))
 
 

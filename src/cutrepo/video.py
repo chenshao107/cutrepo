@@ -79,7 +79,28 @@ class VideoSource:
             raise ValueError('视频处理函数应返回同尺寸的 RGB 或 RGBA 图像')
         return pixels.convert('RGBA')
 
-    def assets(self, dest, index):
+    def assets(self, dest, index, cache=None):
+        if cache is None:
+            return self._encode(dest, index)
+        from .incremental import fingerprint, signature
+        process = self.spec.process
+        if process is None:
+            effect = 'rgb'
+        elif process is green_screen:
+            effect = 'green_screen'
+        else:
+            effect = signature(process)
+            if effect is not None:
+                effect = (effect, cache.controls)
+        key = None if effect is None else (fingerprint(self.source.path), self.fps,
+                                           self.spec.crop, self.size, self.meta, effect)
+        count = self.meta['stop'] - self.meta['first']
+        stride = self.meta['grid'] ** 2
+        paths = [dest.with_suffix(f'.{index}.png')]
+        paths.extend(dest.with_suffix(f'.{index}.{n}.webp') for n in range((count+stride-1)//stride))
+        cache.files('video', key, paths, lambda: self._encode(dest, index))
+
+    def _encode(self, dest, index):
         # Small lossless sheets allow deterministic seeks and avoid a second playback clock.
         meta = self.meta
         w, h, grid = meta['width'], meta['height'], meta['grid']

@@ -182,7 +182,10 @@ class Timeline:
         clip = source.without_audio().time_transform(self.source_time, apply_to=['mask'])
         clip = clip.with_duration(duration)
         if source.audio is not None:
-            audio = AudioClip(lambda t: self.audio(source.audio,t),
-                              duration=duration, fps=getattr(source.audio,'fps',None) or 44100)
+            # AudioClip(frame_function=...) probes t=0, which could eagerly
+            # decode and normalize a whole recording for a silent preview still.
+            audio = AudioClip(duration=duration, fps=getattr(source.audio,'fps',None) or 44100)
+            audio.nchannels = source.audio.nchannels
+            audio.frame_function = lambda t: self.audio(source.audio, t)
             clip = clip.with_audio(audio)
         return clip

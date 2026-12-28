@@ -3,7 +3,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 from moviepy import VideoClip
 import numpy as np
-from cutrepo import ui
+from cutrepo import preview_cache, ui
 
 TITLE = '落点练习 · 独立音效'
 IMPACT = Path('assets/impact.wav')
@@ -11,6 +11,7 @@ ui.audio('hit', '落地声', IMPACT, start=1, volume=.85, fade_out=.18)
 ui.audio('echo', '回声', IMPACT, start=3, volume=.35, fade_out=.5, anchor='source')
 
 
+@preview_cache()
 def build():
     font = ImageFont.truetype('DejaVuSans-Bold.ttf', 66)
     mono = ImageFont.truetype('DejaVuSansMono.ttf', 21)

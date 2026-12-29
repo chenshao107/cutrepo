@@ -123,6 +123,13 @@ def browser_check(page, url, root):
     page.click('#idea-save')
     page.wait_for_function("document.querySelector('#idea-message').textContent.includes('已保存')")
     page.click('#idea-close')
+    page.wait_for_selector('#segments canvas')
+    assert page.locator('#segments canvas').evaluate(
+        "c => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v => v)")
+    assert not page.locator('#project-form').is_visible()
+    page.click('#project-open')
+    page.keyboard.press('Escape')
+    assert not page.locator('#project-form').is_visible()
     page.click('#project-open')
     assert page.input_value('[name=width]') == '320'
     page.select_option('#format', '1080x1080')

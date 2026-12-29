@@ -1,5 +1,10 @@
 // Shared 24 px SVG paths. No fonts, network requests or user markup.
 const glyphs = {
+  minus: "M5 12h14",
+  plus: "M5 12h14M12 5v14",
+  keep: "M7 4H3v16h4 M17 4h4v16h-4 M8 12l3 3 5-6",
+  "remove-range": "M7 4H3v16h4 M17 4h4v16h-4 M9 9l6 6m0-6-6 6",
+  "copy-group": "M9 9h12v12H9z M5 15H3V3h12v2 M15 12v6m-3-3h6",
   eye: "M2 12Q6 4 12 4T22 12Q18 20 12 20T2 12Z M15.5 12a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0",
   "eye-off":
     "M3 3l18 18M9 4.5C14 3 19 6 22 12q-1 2.5-3.5 4.5M5.5 7.5Q3 10 2 12q6 11 15 6.5M9.5 9.5a3.5 3.5 0 0 0 5 5",

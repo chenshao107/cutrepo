@@ -564,7 +564,6 @@ export function setupLayers({
     if (!items.length) return;
     const f = now(),
       editing = video.paused && !document.fullscreenElement;
-    lanes.style.setProperty("--head", pct(f));
     sourcePanel(f);
     const mode = controls.mode();
     const { start, end } = current();

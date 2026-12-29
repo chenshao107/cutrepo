@@ -196,6 +196,16 @@ def build():
     other.select_option('#preview-mode', 'manual')
     other.wait_for_function("async () => (await (await fetch('./status')).json()).preview.mode === 'manual'")
     initial = fetch(other.url+'status')['version']
+    other.wait_for_function("document.querySelector('#segments img')?.naturalWidth > 0")
+    ruler = other.locator('#ruler').bounding_box()
+    strip = other.locator('#segments').bounding_box()
+    assert ruler['height'] <= 25 and strip['x'] == ruler['x'] and strip['width'] == ruler['width']
+    assert strip['y'] + strip['height'] <= other.evaluate('innerHeight')
+    other.click('#zoom-in')
+    assert other.locator('#ruler').bounding_box()['width'] == 2 * ruler['width']
+    assert other.locator('#segments').bounding_box()['width'] == 2 * strip['width']
+    other.click('#zoom-fit')
+    assert other.locator('#segments').bounding_box() == strip
     assert not other.locator('#save-cut').count()
     other.click('button[title="片头补一帧"]')
     other.wait_for_function("document.querySelector('#in-frame').value === '-1'")

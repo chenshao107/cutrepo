@@ -101,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/':
             return self.reply((WEB/'index.html').read_bytes(), 'text/html; charset=utf-8')
-        if self.path in ('/controls.css', '/layers.css', '/editor.js'):
+        if self.path in ('/controls.css', '/layers.css', '/workspace.css', '/editor.js'):
             mime = 'text/javascript' if self.path.endswith('js') else 'text/css'
             return self.reply((WEB / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
         status = self.session.status

@@ -1,3 +1,4 @@
+import { iconButton } from "./icons";
 import type { Metadata } from "./model";
 
 export type GroupEdit =
@@ -50,7 +51,9 @@ export function groupTree(root: HTMLElement, meta: Metadata, change: (edit: Grou
     tools.className = "group-actions";
     const transform = (changes: Record<string, number | boolean>) =>
       change({ op: "transform", group, changes });
-    button(tools, spec.hidden ? "显示并恢复声音" : "隐藏并静音", () => transform({ hidden: !spec.hidden }));
+    const visibility = spec.hidden ? "显示并恢复声音" : "隐藏并静音";
+    iconButton(button(tools, visibility, () => transform({ hidden: !spec.hidden })),
+      spec.hidden ? "eye-off" : "eye", visibility);
     if (spec.volume !== undefined) {
       const mix = (changes: Record<string, number | boolean>) => change({ op: "mix", group, changes });
       const level = document.createElement("input");
@@ -61,11 +64,13 @@ export function groupTree(root: HTMLElement, meta: Metadata, change: (edit: Grou
         if (level.value && level.reportValidity()) mix({ volume: level.valueAsNumber / 100 });
       };
       const label = document.createElement("label");
-      label.append("组音量 ", level, "%");
+      label.append(level, "%");
       tools.append(label);
-      button(tools, spec.muted ? "恢复组音" : "仅静音", () => mix({ muted: !spec.muted }));
+      const mute = spec.muted ? "恢复组音" : "仅静音";
+      iconButton(button(tools, mute, () => mix({ muted: !spec.muted })),
+        spec.muted ? "muted" : "volume", mute);
     }
-    button(tools, "复制组", () => change({ op: "duplicate", group }));
+    iconButton(button(tools, "复制组", () => change({ op: "duplicate", group })), "copy-group", "复制组");
     if (!spec.scripted) button(tools, "解组", () => change({ op: "ungroup", group }));
     const form = document.createElement("form");
     form.innerHTML = '<label>ΔX<input type="number" name="dx" step="any" value="0" required></label>' +
@@ -78,7 +83,11 @@ export function groupTree(root: HTMLElement, meta: Metadata, change: (edit: Grou
     };
     const members = document.createElement("div");
     members.className = "group-members";
-    section.append(tools, form, members);
+    const advanced = document.createElement("details");
+    advanced.className = "group-transform";
+    advanced.innerHTML = "<summary>整组变换</summary>";
+    advanced.append(form);
+    section.append(tools, advanced, members);
     nodes.set(group, members);
     root.append(section);
   }

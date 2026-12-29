@@ -4,7 +4,7 @@ import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import type { ProjectSettings, ReadyStatus } from "./model";
 
-export function setupSettings(clear: () => void, otherDraft: () => boolean, saved: (s: ReadyStatus) => void) {
+export function setupSettings(otherDraft: () => boolean, saved: (s: ReadyStatus) => void) {
   const form = $("project-form", "form");
   const field = (key: string) => form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement;
   const format = $("format", "select");
@@ -87,9 +87,11 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean, save
   const version = (s: ReadyStatus) => s.version + "/" + s.layerRevision;
 
   $("project-open").onclick = () => {
-    clear();
-    $("tools").closest("aside")!.scrollTop = 0;
+    $("video", "video").pause();
+    $("project-dialog", "dialog").showModal();
   };
+
+  $("project-close").onclick = () => $("project-dialog", "dialog").close();
 
   function refresh() {
     if (!current) return;

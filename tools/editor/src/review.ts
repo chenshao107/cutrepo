@@ -73,7 +73,6 @@ const cuts = setupTimeline({
   },
 });
 const settings = setupSettings(
-  () => { controls.clear(); layers.clear(); },
   () => controls.dirty() || layers.dirty() || cuts.hasDraft(),
   s => { generation++; accept(s); },
 );
@@ -123,7 +122,8 @@ function draw() {
     showLocations();
   }
   $("clock").textContent = fmt(clamp(v.currentTime));
-  $("cursor").style.left = (clamp(v.currentTime) / D) * 100 + "%";
+  cuts.position(clamp(v.currentTime) / D, false);
+  $("area").classList.toggle("whole", a === 0 && b === D);
   $("area").style.left = (a / D) * 100 + "%";
   $("area").style.width = ((b - a) / D) * 100 + "%";
   $("range").textContent = fmt(a) + " – " + fmt(b);
@@ -171,6 +171,7 @@ v.onpause = () => {
 };
 function tick() {
   if (v.paused) return;
+  if (D) cuts.position(clamp(v.currentTime) / D, true);
   controls.filter();
   layers.paint();
   if (loop && v.currentTime >= b) seek(a);
@@ -346,13 +347,6 @@ function load(s: ReadyStatus, selected?: string) {
   $("title").textContent = m.title;
   $("total").textContent = "/ " + fmt(D);
   $("spec").textContent = m.canvas.join(" × ") + " · " + F + " FPS · 预览 " + m.size[1] + "p";
-  $("ticks").replaceChildren(
-    ...Array.from({ length: 6 }, (_, i) => {
-      let x = document.createElement("span");
-      x.textContent = +((D * i) / 5).toFixed(2) + "s";
-      return x;
-    }),
-  );
   $("chapters").replaceChildren(
     ...m.chapters.map(([t, name], i) =>
       button("0" + (i + 1) + "　" + name, () => select(t, m.chapters[i + 1]?.[0] ?? D)),

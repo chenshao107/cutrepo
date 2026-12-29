@@ -208,8 +208,8 @@ def browser_check(page, url, root):
     level.fill('65')
     level.press('Tab')
     page.wait_for_function("document.querySelector('.group-actions input')?.value === '65' && !document.querySelector('#hierarchy').inert")
-    page.get_by_text('仅静音', exact=True).first.click()
-    page.get_by_text('恢复组音', exact=True).first.wait_for()
+    page.get_by_role('button', name='仅静音', exact=True).first.click()
+    page.get_by_role('button', name='恢复组音', exact=True).first.wait_for()
     bus, = json.loads((root/'scene.json').read_text())['mix'].values()
     assert bus == {'volume': .65, 'muted': True}
     assert not errors, errors

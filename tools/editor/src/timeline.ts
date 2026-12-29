@@ -1,3 +1,4 @@
+import { setupRail } from "./rail";
 import { boundaryPreview } from "./boundary";
 import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
@@ -21,6 +22,7 @@ export function setupTimeline({
   layers,
 }: Player & { saved: (s: ReadyStatus, selected: string) => void; select: (start: number, end: number) => void; loopCut: (time: number) => void; controls: Controls; layers: Layers }) {
   const preview = boundaryPreview();
+  const rail = setupRail();
   const strip = $("segments");
   let source: Timeline,
     displayed: Timeline,
@@ -86,11 +88,26 @@ export function setupTimeline({
     return [s.offset - s.first, s.offset - s.first + s.available];
   }
 
+  function inspect(i: number) {
+    if (!controls.dirty() && !layers.dirty()) {
+      controls.clear();
+      layers.clear();
+      $("tools").closest("aside")!.scrollTop = 0;
+    }
+    focus(i);
+  }
+
   function focus(i: number) {
     index = i;
     for (const row of strip.querySelectorAll("button"))
       row.setAttribute("aria-pressed", String(Number(row.dataset.index) === i));
     const [a, b] = cuts[i];
+    const shot = shotAt(i);
+    $("clip-name").textContent = "主轨 · " + ids[i];
+    $("clip-length").textContent = ((b - a) / source.fps).toFixed(2) + " s";
+    $("clip-source").textContent = shot ? shot.path + " · " +
+      ((a - shot.offset + shot.first) / source.fps).toFixed(3) + "–" +
+      ((b - shot.offset + shot.first) / source.fps).toFixed(3) + " s" : "工程帧 [" + a + ", " + b + ")";
     $("in-frame", "input").value = String(a);
     $("out-frame", "input").value = String(b);
     const [lo, hi] = bounds(i);
@@ -135,7 +152,7 @@ export function setupTimeline({
       if (down.button !== 0 || !down.isPrimary || $("trim-fields", "fieldset").disabled) return;
       down.preventDefault();
       video.pause();
-      focus(i);
+      inspect(i);
       const rect = item.getBoundingClientRect(), [a, b] = cuts[i], [lo, hi] = bounds(i);
       const scale = (b - a) / rect.width;
       const edge = cuts[i][side];
@@ -180,8 +197,13 @@ export function setupTimeline({
       item.dataset.index = String(i);
       item.dataset.clip = ids[i];
       item.style.flexGrow = String(b - a);
-      item.textContent =
-        String(i + 1).padStart(2, "0") + " · " + ((b - a) / source.fps).toFixed(2) + "s";
+      const label = document.createElement("span");
+      label.className = "clip-label";
+      const name = document.createElement("b"), length = document.createElement("small");
+      name.textContent = String(i + 1).padStart(2, "0") + " · " + ids[i];
+      length.textContent = ((b - a) / source.fps).toFixed(2) + "s";
+      label.append(name, length);
+      item.append(label);
       handle(item, i, 0);
       handle(item, i, 1);
       const s = shotAt(i);
@@ -189,7 +211,7 @@ export function setupTimeline({
       const refs = s ? [s.path + " · " + seconds(a) + "–" + seconds(b) + " s"] : [];
       item.title = [ids[i] + " · 工程帧 [" + a + ", " + b + ")", ...refs].join("\n");
       item.onclick = () => {
-        focus(i);
+        inspect(i);
         if (synced) {
           const start = frames(cuts.slice(0, i));
           select(start / source.fps, (start + b - a) / source.fps);
@@ -252,6 +274,7 @@ export function setupTimeline({
     });
   };
   return {
+    position: rail.position,
     hasDraft: () => pending || !!strip.querySelector(".trimming"),
     load(s: ReadyStatus, selected?: string) {
       const key = selected ?? ids?.[index];
@@ -269,6 +292,7 @@ export function setupTimeline({
         ids = source.ids;
         index = Math.max(0, ids.indexOf(key));
         draw();
+        rail.load(version, source);
       }
     },
     update,

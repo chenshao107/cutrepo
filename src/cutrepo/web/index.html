@@ -27,8 +27,8 @@
       gap: 12px;
     }
     header {
-      height: 64px;
-      padding: 0 3vw;
+      height: 48px;
+      padding: 0 16px;
       border-bottom: 1px solid var(--line);
       background: #17181c;
     }
@@ -67,14 +67,6 @@
       color: var(--mint);
       font-size: 13px;
     }
-    main {
-      max-width: 1520px;
-      margin: auto;
-      padding: 24px 3vw;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 320px;
-      gap: 22px;
-    }
     section,
     aside {
       min-width: 0;
@@ -83,19 +75,10 @@
     .panel {
       background: #191a1f;
       border: 1px solid var(--line);
-      border-radius: 14px;
+      border-radius: 8px;
       overflow: hidden;
     }
-    video {
-      width: 100%;
-      aspect-ratio: 16/9;
-      max-height: 55vh;
-      background: #090a0d;
-      display: block;
-    }
-    nav {
-      padding: 13px 16px;
-    }
+    video { display: block; width: 100%; background: #090a0d; }
     button,
     textarea {
       font: inherit;
@@ -128,82 +111,6 @@
     time {
       color: var(--mint);
       font-size: 14px;
-    }
-    #ruler {
-      touch-action: none;
-      position: relative;
-      background: #292b33;
-      margin: 15px 0 6px;
-      height: 51px;
-      cursor: crosshair;
-      border-radius: 6px;
-      user-select: none;
-    }
-    #ruler:before {
-      content: "";
-      display: block;
-      height: 10px;
-      background: repeating-linear-gradient(
-        90deg,
-        #686c79 0 1px,
-        transparent 1px 2%
-      );
-    }
-    #area {
-      position: absolute;
-      top: 0;
-      height: 100%;
-      border: solid var(--mint);
-      border-width: 0 3px;
-      background: #76ffbf29;
-      border-radius: 3px;
-    }
-    #cursor {
-      position: absolute;
-      background: white;
-      width: 2px;
-      height: 115%;
-      top: -7%;
-      pointer-events: none;
-    }
-    #cursor:before {
-      content: "";
-      position: absolute;
-      top: -2px;
-      left: -4px;
-      border: 5px solid transparent;
-      border-top: 8px solid white;
-    }
-    .timeline {
-      padding: 2px 20px 17px;
-      border-top: 1px solid var(--line);
-    }
-    #ticks {
-      display: flex;
-      justify-content: space-between;
-      color: #999dab;
-      font: 11px monospace;
-    }
-    .toolbar {
-      margin-top: 16px;
-      flex-wrap: wrap;
-      gap: 7px;
-    }
-    .toolbar button {
-      padding: 6px 10px;
-    }
-    #chapters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin: 14px 0;
-    }
-    #chapters button {
-      background: #191b20;
-      border-color: #31333b;
-    }
-    aside {
-      padding: 20px;
     }
     h2 {
       font-size: 16px;
@@ -295,34 +202,14 @@
     pre:empty {
       display: none;
     }
-    @media (max-width: 920px) {
-      main {
-        grid-template-columns: 1fr;
-      }
-      nav {
-        gap: 6px;
-        flex-wrap: wrap;
-      }
-      header small {
-        display: none;
-      }
-      header {
-        gap: 8px;
-      }
-      .logo {
-        font-size: 15px;
-      }
-      #status {
-        font-size: 11px;
-      }
-    }
   </style>
   <link rel="stylesheet" href="./controls.css" />
   <link rel="stylesheet" href="./layers.css" />
+  <link rel="stylesheet" href="./workspace.css" />
   <header>
-    <a href="/" class="logo" title="返回工程列表"><i></i>CutRepo</a><a href="/" class="back">工程列表</a>
-    <small> / </small><b id="title">本地审片</b><small>main.py</small
-    ><span class="right" id="status">● 正在连接</span>
+    <a href="/" class="logo" title="返回工程列表"><i></i>CutRepo</a>
+    <a href="/" class="back">工程列表</a><b id="title">本地审片</b>
+    <span class="right" id="status">● 正在连接</span>
     <div id="preview-tools">
       <select id="preview-mode" aria-label="预览更新方式" title="手动更新时，保存源码不会自动渲染" disabled>
         <option value="auto">自动更新</option>
@@ -332,31 +219,44 @@
       <button id="preview-resume" title="结束 Agent 临时暂停，保留当前更新模式" hidden>结束暂停</button>
     </div>
     <button id="ideas-open" hidden>候选选题</button>
-    <button id="project-open">工程设置 / 导出</button>
+    <button class="primary" id="project-open">设置与导出 ↗</button>
   </header>
   <main>
-    <div id="hierarchy" class="panel" hidden>
-      <div class="row">
-        <h2>工程对象</h2>
-        <small id="object-count" class="right"></small>
+    <section id="library" class="panel">
+      <div id="hierarchy" hidden>
+        <div class="row">
+          <h2>工程对象</h2>
+          <small id="object-count" class="right"></small>
+        </div>
+        <div id="filters" role="group" aria-label="对象范围">
+          <button data-mode="frame">当前画面</button>
+          <button data-mode="range">选段</button>
+          <button data-mode="all" aria-pressed="true">全部</button>
+        </div>
+        <div id="objects"></div>
+        <div id="layer-library" hidden>
+          <div class="row"><h3>图层与音频</h3><small id="layer-count" class="right"></small></div>
+          <div id="layer-list"></div>
+        </div>
+        <p id="empty" class="muted" hidden>
+          此处没有可调对象。切换到「全部」查看其他时间段。
+        </p>
       </div>
-      <div id="filters" role="group" aria-label="对象范围">
-        <button data-mode="frame">当前画面</button>
-        <button data-mode="range">选段</button>
-        <button data-mode="all" aria-pressed="true">全部</button>
+      <div class="row import-row">
+        <button id="add-png" disabled title="从播放头开始放置 3 秒。也可以拖入预览画面">＋ 添加 PNG</button>
+        <input id="png-file" type="file" accept="image/png" hidden />
+        <select id="png-anchor" aria-label="新贴图时间依据">
+          <option value="source">跟随原片</option>
+          <option value="clip">仅当前片段</option>
+          <option value="output">固定成片</option>
+        </select>
+        <small id="png-message" role="status"></small>
       </div>
-      <div id="objects"></div>
-      <div id="layer-library" hidden>
-        <div class="row"><h3>图层与音频</h3><small id="layer-count" class="right"></small></div>
-        <div id="layer-list"></div>
-      </div>
-      <p id="empty" class="muted" hidden>
-        此处没有可调对象。切换到「全部」查看其他时间段。
-      </p>
-    </div>
-    <section>
+      <div id="chapters"></div>
+    </section>
+    <section id="monitor">
       <pre id="error"></pre>
-      <div class="panel">
+      <div class="viewer">
         <div id="stage">
           <video id="video" playsinline preload="auto"></video>
           <canvas id="mapped-video" hidden></canvas>
@@ -366,48 +266,25 @@
           <span id="badge" hidden>单帧试调</span>
         </div>
         <nav aria-label="播放控制">
-          <button id="play" class="primary" data-icon="play" title="播放 · 空格">播放</button>
-          <button id="prev" data-icon="prev" title="上一帧 · ←">上一帧</button>
-          <button id="next" data-icon="next" title="下一帧 · →">下一帧</button>
           <span class="timecode"><time id="clock"></time> <small id="total"></small></span>
-          <button class="right" id="add-note" title="暂停并记录反馈 · M" aria-keyshortcuts="M">反馈 M</button>
-          <button id="mute" data-icon="volume" aria-pressed="false">静音</button>
-          <button id="full" data-icon="full">全屏</button>
+          <div class="transport">
+            <button id="play" class="primary" data-icon="play" title="播放 · 空格">播放</button>
+            <button id="prev" data-icon="prev" title="上一帧 · ←">上一帧</button>
+            <button id="next" data-icon="next" title="下一帧 · →">下一帧</button>
+          </div>
+          <div class="viewer-actions">
+            <button id="add-note" title="暂停并记录反馈 · M" aria-keyshortcuts="M">反馈 M</button>
+            <button id="mute" data-icon="volume" aria-pressed="false">静音</button>
+            <button id="full" data-icon="full">全屏</button>
+          </div>
         </nav>
         <small id="audio-message" role="alert"></small>
-        <div class="timeline">
-          <div id="note-markers" role="group" aria-label="反馈标记"></div>
-          <div id="ruler" title="单击定位，拖动选段">
-            <div id="area"></div>
-            <div id="cursor"></div>
-          </div>
-          <div id="ticks"></div>
-          <div class="row import-row">
-            <button id="add-png" disabled title="从播放头开始放置 3 秒。也可以拖入预览画面">＋ 添加 PNG</button>
-            <input id="png-file" type="file" accept="image/png" hidden />
-            <select id="png-anchor" aria-label="新贴图时间依据">
-              <option value="source">跟随原片</option>
-              <option value="clip">仅当前片段</option>
-              <option value="output">固定成片</option>
-            </select>
-            <div class="row" id="track-header" hidden>
-              <button id="frame-tracks" title="查看播放头处的图层与音频">当前帧 <b id="track-count">0</b></button>
-              <span data-track="graphic">图文</span>
-              <span data-track="image">图片</span>
-              <span data-track="video">视频</span>
-              <span data-track="audio">音频</span>
-              <button class="right" id="expand-tracks" aria-pressed="false" aria-controls="lanes">展开全部轨道</button>
-            </div>
-            <small id="png-message" role="status"></small>
-          </div>
-          <div id="layer-tracks" hidden>
-            <div id="lanes" class="compact" aria-label="叠加轨与音轨"></div>
-            <div id="track-tip" role="tooltip" hidden>
-              <canvas width="160" height="88"></canvas>
-              <div><strong></strong><small></small></div>
-            </div>
-          </div>
-          <div class="toolbar" id="range-tools">
+      </div>
+    </section>
+    <section id="edit" class="timeline panel" aria-label="时间线">
+      <div class="tool-scroll">
+        <div class="toolbar" id="range-tools">
+          <div class="range-set">
             <button id="markIn" data-icon="mark-in" title="设置入点 · I">入点</button>
             <button id="markOut" data-icon="mark-out" title="设置出点 · O">出点</button>
             <button id="loop" data-icon="loop" aria-pressed="false">循环选段</button>
@@ -417,65 +294,67 @@
               <button id="layer-undo" data-icon="undo" title="撤销图层调整 · Ctrl+Z">撤销图层调整</button>
               <button id="layer-redo" data-icon="redo" title="重做图层调整 · Ctrl+Shift+Z">重做图层调整</button>
             </div>
-            <small class="right" id="spec"></small>
           </div>
-        </div>
-      </div>
-      <details id="edit" class="panel" open>
-        <summary>
-          剪辑轨 <small id="cut-summary"></small><small id="cut-status"></small>
-        </summary>
-        <div id="segments"></div>
-        <div id="boundary" hidden>
-          <img alt="剪辑边界画面" hidden>
-          <span></span>
-        </div>
-        <div class="toolbar">
           <button id="split" data-icon="split">按播放头切开</button>
-          <button id="remove-range">删除选区</button>
-          <button id="keep-range">仅留选区</button>
+          <button id="remove-range" data-icon="remove-range">删除选区</button>
+          <button id="keep-range" data-icon="keep">仅留选区</button>
           <button id="undo-cut" data-icon="undo">撤销剪辑</button>
           <button id="original" data-icon="restore">恢复原片</button>
           <div role="group" aria-label="选中片段">
             <button id="left" data-icon="left">前移片段</button>
             <button id="right" data-icon="right">后移片段</button>
             <button id="duplicate" data-icon="copy">复制片段</button>
-            <button id="duplicate-attached" title="复制片段及其绑定的画面和声音">连同效果复制</button>
+            <button id="duplicate-attached" data-icon="copy-group" title="复制片段及其绑定的画面和声音">连同效果复制</button>
             <button id="remove-clip" data-icon="trash">删除片段</button>
           </div>
+
         </div>
-        <form id="cut-fields">
-          <fieldset id="trim-fields">
-            <div class="trim-side">
-              <label for="in-frame">入帧</label>
-              <button type="button" data-step="-1" title="片头补一帧">−</button>
-              <input id="in-frame" type="number" required>
-              <button type="button" data-step="1" title="片头剪一帧">+</button>
+        <div class="zoom-set" role="group" aria-label="时间线缩放">
+          <button id="zoom-out" data-icon="minus">缩小时间线</button>
+          <button id="zoom-fit" title="适应全片">1×</button>
+          <button id="zoom-in" data-icon="plus">放大时间线</button>
+        </div>
+      </div>
+      <div id="rail-window">
+        <div id="rail">
+          <div id="note-markers" role="group" aria-label="反馈标记"></div>
+          <div id="ruler" title="单击定位，拖动选段">
+            <div id="area"></div>
+            <div id="ticks"></div>
+          </div>
+          <div id="segments"></div>
+          <div id="layer-tracks" hidden>
+            <div id="lanes" class="compact" aria-label="叠加轨与音轨"></div>
+            <div id="track-tip" role="tooltip" hidden>
+              <canvas width="160" height="88"></canvas>
+              <div><strong></strong><small></small></div>
             </div>
-            <div class="trim-side">
-              <label for="out-frame" title="不含此帧">出帧</label>
-              <button type="button" data-step="-1" title="片尾剪一帧">−</button>
-              <input id="out-frame" type="number" required>
-              <button type="button" data-step="1" title="片尾补一帧">+</button>
-            </div>
-            <button type="submit">修剪</button>
-            <label>偏移帧 <input id="cut-delta" type="number" step="1" value="1"></label>
-            <button type="button" id="slip" title="改变取材位置，保持片段时长">滑移</button>
-            <button type="button" id="roll" title="移动选中片段的右切点，保持两段总长">滚动右切点</button>
-            <button type="button" id="loop-cut" title="循环切点前后各一秒">循环切点</button>
-          </fieldset>
-        </form>
-      </details>
-      <div id="chapters"></div>
-      <p class="muted">
-        拖动时间尺选段，单击定位。空格播放或暂停，← / →
-        逐帧移动。点击章节可选中整段。
-      </p>
+          </div>
+          <div id="cursor"></div>
+        </div>
+      </div>
+      <div class="row track-footer">
+        <small id="cut-summary"></small>
+        <small id="cut-status"></small>
+        <div class="row" id="track-header" hidden>
+          <button id="frame-tracks" title="查看播放头处的图层与音频">当前帧 <b id="track-count">0</b></button>
+          <span data-track="graphic">图文</span>
+          <span data-track="image">图片</span>
+          <span data-track="video">视频</span>
+          <span data-track="audio">音频</span>
+          <button class="right" id="expand-tracks" aria-pressed="false" aria-controls="lanes">展开全部轨道</button>
+        </div>
+        <small id="spec" class="right"></small>
+      </div>
+      <div id="boundary" hidden>
+        <img alt="剪辑边界画面" hidden>
+        <span></span>
+      </div>
     </section>
     <aside>
       <div id="tools">
         <div class="row">
-          <small>INSPECTOR</small>
+          <small>属性</small>
           <button id="pin" data-icon="pin" class="right" aria-pressed="false" hidden>
             固定属性面板
           </button>
@@ -567,70 +446,29 @@
           <div id="groups"></div>
         </div>
         <section id="no-selection" hidden>
-          <form id="project-form">
-            <h2>工程画布</h2>
-            <label>构图<select id="format">
-              <option value="1920x1080">横屏 16∶9</option>
-              <option value="1080x1920">竖屏 9∶16</option>
-              <option value="1080x1080">方形 1∶1</option>
-              <option value="">自定义尺寸</option>
-            </select></label>
-            <label>宽 × 高<span><input name="width" aria-label="宽" type="number" required min="1" max="16384"> × <input name="height" aria-label="高" type="number" required min="1" max="16384"></span></label>
-            <label>帧率 FPS<input name="fps" type="number" required min="0.001" max="240" step="any"></label>
-            <small id="fps-lock" hidden>已有按帧编辑，帧率已锁定。</small>
-            <label>留白背景<input name="background" type="color"></label>
-            <label>预览高度上限<select name="preview_height">
-              <option value="360">360p</option><option value="540">540p</option>
-              <option value="720">720p</option><option value="1080">1080p</option>
-            </select></label>
-            <h2>导出</h2>
-            <label>预设<select name="preset">
-              <option value="delivery">发布 · MP4</option>
-              <option value="review">审片 · MP4</option>
-              <option value="lossless">无损 · MKV</option>
-            </select></label>
-            <label id="quality">CRF · 越小越清晰<input name="crf" type="number" required min="0" max="51"></label>
-            <small id="codec"></small>
-            <div class="row">
-              <button type="button" id="project-reset">恢复脚本值</button>
-              <button type="button" id="project-discard">撤销</button>
-              <button class="right" id="project-save">应用</button>
-            </div>
-            <div class="row">
-              <button type="button" id="project-defaults">设为新工程默认</button>
-              <button type="button" class="primary right" id="project-export">导出成片</button>
-            </div>
+          <div class="row clip-heading"><h2 id="clip-name">主轨片段</h2><small id="clip-length" class="right"></small></div>
+          <small id="clip-source"></small>
+          <form id="cut-fields">
+            <fieldset id="trim-fields">
+              <div class="trim-side">
+                <label for="in-frame">入帧</label>
+                <button type="button" data-step="-1" title="片头补一帧">−</button>
+                <input id="in-frame" type="number" required>
+                <button type="button" data-step="1" title="片头剪一帧">+</button>
+              </div>
+              <div class="trim-side">
+                <label for="out-frame" title="不含此帧">出帧</label>
+                <button type="button" data-step="-1" title="片尾剪一帧">−</button>
+                <input id="out-frame" type="number" required>
+                <button type="button" data-step="1" title="片尾补一帧">+</button>
+              </div>
+              <button type="submit">修剪</button>
+              <label>偏移帧 <input id="cut-delta" type="number" step="1" value="1"></label>
+              <button type="button" id="slip" title="改变取材位置，保持片段时长">滑移</button>
+              <button type="button" id="roll" title="移动选中片段的右切点，保持两段总长">滚动右切点</button>
+              <button type="button" id="loop-cut" title="循环切点前后各一秒">循环切点</button>
+            </fieldset>
           </form>
-          <div class="row"><button id="meter">检查混音响度</button><small id="meter-result" role="status"></small></div>
-          <details id="editions" hidden>
-            <summary>多版本交付</summary>
-            <div id="edition-options"></div>
-            <button id="edition-export" disabled>导出勾选版本</button>
-            <div id="edition-results" role="status"></div>
-          </details>
-          <details id="checkpoints">
-            <summary>版本历史与检查点</summary>
-            <small>仅保存已落盘的创作文件和导入贴图。原片、输出和审片记录保留在原处。</small>
-            <div class="row">
-              <input id="checkpoint-label" placeholder="版本名称" aria-label="版本名称" maxlength="160">
-              <button id="checkpoint-create">创建</button>
-            </div>
-            <select id="checkpoint-list" aria-label="选择历史版本"></select>
-            <div id="checkpoint-info" role="status"></div>
-            <div class="row">
-              <button id="checkpoint-refresh">刷新历史</button>
-              <button id="checkpoint-compare" class="primary" disabled>对比画面</button>
-              <button id="checkpoint-restore" disabled>恢复此版本</button>
-            </div>
-            <div class="row">
-              <button id="checkpoint-git" title="在绑定的工作区打开源代码管理">VS Code Git ↗</button>
-              <small id="checkpoint-git-status" role="status"></small>
-            </div>
-            <small>对比会执行两个版本的 Python。仅在可信工程中使用。</small>
-          </details>
-          <div id="project-info" role="status"></div>
-          <div id="delivery-state" role="status"></div>
-          <a id="delivery-file" href="./export" download hidden></a>
         </section>
         <div id="commit" class="row" hidden>
           <button id="discard" disabled>撤销全部试调</button>
@@ -641,8 +479,7 @@
         <p class="muted" id="message" role="status"></p>
         <hr />
       </div>
-      <h2>审片反馈</h2>
-      <h3>当前选区</h3>
+      <div class="row"><h2>审片反馈</h2><small class="right">当前选区</small></div>
       <div id="range"></div>
       <small id="frames"></small>
       <p id="note-anchor" hidden></p>
@@ -661,9 +498,7 @@
         <button id="copy">复制引用</button
         ><button class="primary right" id="save">保存反馈</button>
       </div>
-      <p id="hint" class="muted" role="status">
-        按 M 暂停并记录，Ctrl + Enter 保存。反馈仅保存在本工程。
-      </p>
+      <p id="hint" class="muted" role="status"></p>
       <hr />
       <div class="row">
         <h3>待处理　<span id="count">0</span></h3>
@@ -672,6 +507,73 @@
       <div id="notes"></div>
     </aside>
   </main>
+  <dialog id="project-dialog" aria-labelledby="project-title">
+    <div class="row"><h2 id="project-title">工程设置与导出</h2><button class="right" id="project-close" data-icon="close">关闭工程设置</button></div>
+    <form id="project-form">
+      <h2>工程画布</h2>
+      <label>构图<select id="format">
+        <option value="1920x1080">横屏 16∶9</option>
+        <option value="1080x1920">竖屏 9∶16</option>
+        <option value="1080x1080">方形 1∶1</option>
+        <option value="">自定义尺寸</option>
+      </select></label>
+      <label>宽 × 高<span><input name="width" aria-label="宽" type="number" required min="1" max="16384"> × <input name="height" aria-label="高" type="number" required min="1" max="16384"></span></label>
+      <label>帧率 FPS<input name="fps" type="number" required min="0.001" max="240" step="any"></label>
+      <small id="fps-lock" hidden>已有按帧编辑，帧率已锁定。</small>
+      <label>留白背景<input name="background" type="color"></label>
+      <label>预览高度上限<select name="preview_height">
+        <option value="360">360p</option><option value="540">540p</option>
+        <option value="720">720p</option><option value="1080">1080p</option>
+      </select></label>
+      <h2>导出</h2>
+      <label>预设<select name="preset">
+        <option value="delivery">发布 · MP4</option>
+        <option value="review">审片 · MP4</option>
+        <option value="lossless">无损 · MKV</option>
+      </select></label>
+      <label id="quality">CRF · 越小越清晰<input name="crf" type="number" required min="0" max="51"></label>
+      <small id="codec"></small>
+      <div class="row">
+        <button type="button" id="project-reset">恢复脚本值</button>
+        <button type="button" id="project-discard">撤销</button>
+        <button class="right" id="project-save">应用</button>
+      </div>
+      <div class="row">
+        <button type="button" id="project-defaults">设为新工程默认</button>
+        <button type="button" class="primary right" id="project-export">导出成片</button>
+      </div>
+    </form>
+    <div class="row"><button id="meter">检查混音响度</button><small id="meter-result" role="status"></small></div>
+    <details id="editions" hidden>
+      <summary>多版本交付</summary>
+      <div id="edition-options"></div>
+      <button id="edition-export" disabled>导出勾选版本</button>
+      <div id="edition-results" role="status"></div>
+    </details>
+    <details id="checkpoints">
+      <summary>版本历史与检查点</summary>
+      <small>仅保存已落盘的创作文件和导入贴图。原片、输出和审片记录保留在原处。</small>
+      <div class="row">
+        <input id="checkpoint-label" placeholder="版本名称" aria-label="版本名称" maxlength="160">
+        <button id="checkpoint-create">创建</button>
+      </div>
+      <select id="checkpoint-list" aria-label="选择历史版本"></select>
+      <div id="checkpoint-info" role="status"></div>
+      <div class="row">
+        <button id="checkpoint-refresh">刷新历史</button>
+        <button id="checkpoint-compare" class="primary" disabled>对比画面</button>
+        <button id="checkpoint-restore" disabled>恢复此版本</button>
+      </div>
+      <div class="row">
+        <button id="checkpoint-git" title="在绑定的工作区打开源代码管理">VS Code Git ↗</button>
+        <small id="checkpoint-git-status" role="status"></small>
+      </div>
+      <small>对比会执行两个版本的 Python。仅在可信工程中使用。</small>
+    </details>
+    <div id="project-info" role="status"></div>
+    <div id="delivery-state" role="status"></div>
+    <a id="delivery-file" href="./export" download hidden></a>
+  </dialog>
   <dialog id="ideas" aria-labelledby="ideas-title">
     <div class="row"><h2 id="ideas-title">候选选题</h2><button id="idea-close" class="right">关闭</button></div>
     <div id="idea-list"></div>

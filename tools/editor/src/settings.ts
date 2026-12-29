@@ -1,3 +1,4 @@
+import { setupCandidates } from "./candidates";
 import { setupCheckpoints } from "./checkpoints";
 import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
@@ -15,6 +16,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
   let base = "";
   let dirty = false;
   let pending = false;
+  const candidates = setupCandidates(() => dirty || pending || otherDraft());
   setupCheckpoints(() => dirty || pending || otherDraft());
   const version = (s: ReadyStatus) => s.version + "/" + s.layerRevision;
 
@@ -109,6 +111,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
 
   return (s: ReadyStatus) => {
     current = s;
+    candidates(s);
     if (!dirty && base !== version(s)) fill(s.settings);
     const job = s.delivery;
     $("delivery-state").textContent = job?.busy ? "正在导出…" : job?.error || "";

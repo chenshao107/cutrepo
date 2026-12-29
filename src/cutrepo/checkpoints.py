@@ -153,7 +153,7 @@ class Checkpoints:
         try:
             data = json.loads(files['scene.json'])
             result = {}
-            for section in ('overrides', 'parameters', 'copies', 'groups'):
+            for section in ('overrides', 'parameters', 'copies', 'groups', 'candidates', 'mix'):
                 for key, value in data.get(section, {}).items():
                     result.setdefault(key, {})[section] = value
             for key in data.get('removed', []):

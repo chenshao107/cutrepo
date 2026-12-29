@@ -118,6 +118,34 @@ class Project:
         return obj
 
     @property
+    def candidates(self):
+        from .candidates import resolve
+        edits = self._data.get('candidates', {})
+        result = {}
+        for key, spec in self._meta.get('candidates', {}).items():
+            edit = edits.get(key, {})
+            if edit and edit['basis'] != scene.digest(json.dumps(spec['shots'], sort_keys=True).encode()):
+                result[key] = dict(resolve(spec, {}), stale=True)
+            else:
+                result[key] = resolve(spec, edit)
+        return result
+
+    def set_candidate(self, key, *, selected=None, shots=None):
+        from .candidates import resolve
+        base = self._meta['candidates'][key]
+        current = self.candidates[key]
+        rows = current['shots'] if shots is None else shots
+        patch = dict(selected=current['selected'] if selected is None else selected,
+                     basis=scene.digest(json.dumps(base['shots'], sort_keys=True).encode()),
+                     shots=[{k:s[k] for k in ('id','start','end')} for s in rows])
+        resolve(base, patch)
+        self._data.setdefault('candidates', {})[key] = patch
+
+    def candidate_sequence(self, key):
+        from .candidates import sequence
+        return sequence(self.store.root, self.candidates[key]['shots'])
+
+    @property
     def settings_defaults(self):
         from .settings import Settings
         return Settings().updated(self._meta.get('settingsDefaults', {}))

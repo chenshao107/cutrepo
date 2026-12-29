@@ -57,6 +57,28 @@ class SettingsTest(unittest.TestCase):
         p.save()
         self.assertTrue(Project.open(self.root).fps_locked)
 
+    def test_candidate_intervals_do_not_recut(self):
+        with (self.root/'main.py').open('a') as script:
+            script.write("""
+from cutrepo import Candidate, shot
+CANDIDATES = {'sales': Candidate('销售', [shot('setup','a.mp4',3,6), shot('line','b.mp4',5,9)])}
+""")
+        p = Project.open(self.root)
+        row = p.candidates['sales']['shots'][1]
+        p.set_candidate('sales', selected=True, shots=[dict(row, start=4, path='other')])
+        p.save()
+        q = Project.open(self.root)
+        self.assertTrue(q.candidates['sales']['selected'])
+        part, = q.candidate_sequence('sales').shots
+        self.assertEqual((part.source.path, part.start), (self.root/'b.mp4', 4))
+        self.assertEqual(p.timeline.data(), q.timeline.data())
+        for rows in ([], [row, row], [dict(row,start=12)], [dict(row,id='oops')]):
+            with self.assertRaises(ValueError):
+                q.set_candidate('sales', shots=rows)
+        script = self.root/'main.py'
+        script.write_text(script.read_text().replace('b.mp4','c.mp4'))
+        self.assertTrue(Project.open(self.root).candidates['sales']['stale'])
+
     def test_presets(self):
         p = Project.open(self.root)
         p.configure(width=640, height=640, preview_height=360, background='#00ff00')
@@ -87,6 +109,14 @@ def browser_check(page, url, root):
     page.set_default_timeout(15000)
     page.goto(url)
     page.wait_for_function('video.readyState>=2')
+    page.click('#ideas-open')
+    page.click('#idea-all')
+    page.wait_for_function("document.querySelector('#idea-player').readyState >= 2")
+    page.check('#idea-keep')
+    page.click('#idea-save')
+    page.wait_for_function("document.querySelector('#idea-message').textContent.includes('已保存')")
+    assert Project.open(root).candidates['pick']['selected']
+    page.click('#idea-close')
     page.click('#project-open')
     assert page.input_value('[name=width]') == '320'
     page.select_option('#format', '1080x1080')
@@ -146,7 +176,12 @@ if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         root = Path(folder)
-        (root/'main.py').write_text(SCRIPT)
+        subprocess.run([FFMPEG_BINARY, '-v','error','-f','lavfi','-i','color=red:s=160x90:d=1',
+                        '-c:v','libx264',str(root/'source.mp4')],check=True)
+        (root/'main.py').write_text(SCRIPT + """
+from cutrepo import Candidate, shot
+CANDIDATES = {'pick': Candidate('初选', [shot('line','source.mp4',0,.8)])}
+""")
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             port = str(sock.getsockname()[1])

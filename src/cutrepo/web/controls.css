@@ -593,3 +593,19 @@ header { min-height: 64px; height: auto; flex-wrap: wrap; padding-block: 9px; }
 #comparison-changes > div { background: #23262d; border-radius: 8px; padding: 10px; overflow-wrap: anywhere;
   line-height: 1.7; font-size: 13px; }
 #comparison-changes strong { color: var(--mint); }
+
+#ideas { width: min(94vw, 1160px); max-height: 92vh; background: #17191e; color: inherit;
+  border: 1px solid #454956; border-radius: 14px; padding: 20px; }
+#ideas::backdrop { background: #000a; }
+#ideas .row, #idea-list { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.idea-body { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+#idea-player { width: 100%; height: min(36vh,320px); object-fit: contain; background: #090a0c; }
+#idea-rows { max-height: 48vh; overflow-y: auto; }
+.idea-row { padding: 9px; border-radius: 8px; background: #22262c; margin-bottom: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.idea-row small { width: 100%; overflow-wrap: anywhere; }
+.idea-row.active { box-shadow: inset 3px 0 var(--mint); }
+.idea-row input { width: 84px; background: #101114; border: 1px solid var(--line); border-radius: 5px; padding: 5px; }
+#idea-list button[aria-pressed=true] { color: var(--mint); border-color: var(--mint); }
+#idea-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width: 880px) { .idea-body { grid-template-columns: 1fr; } }

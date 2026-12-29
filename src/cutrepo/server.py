@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         project = self.session.display_project()
                         data['meta'] = dict(status['meta'], layers=project.layers, audio=project.audio,
-                                            objectGroups=project.groups)
+                                            objectGroups=project.groups, candidates=project.candidates)
                         data.update(layer_data(project))
                     except (ValueError, TypeError, KeyError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)
@@ -188,12 +188,12 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
+            if self.path not in EDIT_ROUTES | {'/audition', '/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
             length = int(self.headers.get('Content-Length', 0))
-            limit = {'/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576,
+            limit = {'/candidate': 1048576, '/timeline': 1048576, '/sequence': 1048576, '/layers': 1048576,
                      '/audio': 1048576, '/text': 1048576, '/frame': 1048576, '/parameters': 1048576,
                      '/stickers': 12*1024**2}.get(self.path, 16384)
             if not 0 < length <= limit:
@@ -201,6 +201,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/audition':
+                from .candidates import preview, resolve
+                with self.session.lock:
+                    project = self.session.current_project(data)
+                    idea = project._meta['candidates'][data['key']]
+                    item, = resolve(idea, dict(shots=[data['shot']]))['shots']
+                try:
+                    return self.reply(preview(project.store.root, item, data['offset']), 'video/mp4')
+                except ValueError as exc:
+                    return self.reply(dict(error=str(exc)), code=422)
             if self.path == '/git':
                 try:
                     editor.open_git(self.session.store.root, self.server.server_port)

@@ -31,7 +31,7 @@ def layer_data(project):
                 settings=project.settings.values(), fpsLocked=project.fps_locked)
 
 
-EDIT_ROUTES = {'/groups', '/settings', '/defaults', '/export', '/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
+EDIT_ROUTES = {'/candidate', '/groups', '/settings', '/defaults', '/export', '/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
 
 
 class Session:
@@ -217,7 +217,9 @@ class Session:
         status = self.status
         project = self.current_project(data)
         result = {'ok': True}
-        if path == '/settings':
+        if path == '/candidate':
+            project.set_candidate(data['key'], selected=data['selected'], shots=data['shots'])
+        elif path == '/settings':
             project.configure(**data['values'])
         elif path == '/defaults':
             from .settings import save_defaults

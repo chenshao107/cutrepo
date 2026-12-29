@@ -158,7 +158,7 @@ def export(args, parser, project, source, stack, cache):
         info = encode()
     if args.preview and info:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
-                    objectGroups=ui.object_groups,
+                    objectGroups=ui.object_groups, candidates=project._meta['candidates'],
                     canvas=canvas, settingsDefaults=project.settings_defaults.values(), audio=project._meta['audio'],
                     audioClock=dict(rate=sound.RATE, block=sound.BLOCK),
                     layers=stack.meta if args.interactive else [],

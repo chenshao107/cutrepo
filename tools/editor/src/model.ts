@@ -153,6 +153,7 @@ export interface ProjectSettings {
   crf: number;
 }
 export interface Metadata {
+  candidates?: Record<string, import("./candidates").Idea>;
   settingsDefaults: ProjectSettings;
   title: string;
   duration: number;

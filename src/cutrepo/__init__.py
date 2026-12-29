@@ -9,5 +9,6 @@ from .incremental import preview_cache
 from .timeline import Timeline, clip
 from .sequence import Sequence, shot
 from .scene import Conflict
+from .candidates import Candidate
 
-__all__ = ['clip', 'Sequence', 'shot', 'Canvas', 'Settings', 'Assets', 'asset', 'Project', 'MediaSource', 'preview_cache', 'watch', 'Timeline', 'Conflict', 'ui']
+__all__ = ['Candidate', 'clip', 'Sequence', 'shot', 'Canvas', 'Settings', 'Assets', 'asset', 'Project', 'MediaSource', 'preview_cache', 'watch', 'Timeline', 'Conflict', 'ui']

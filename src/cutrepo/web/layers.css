@@ -548,3 +548,5 @@
 .track-group form { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 6px 0; }
 .track-group form input { width: 100%; min-width: 0; }
 .track-group form button { grid-column: span 2; }
+.group-actions label { font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.group-actions input { width: 65px; padding: 4px; }

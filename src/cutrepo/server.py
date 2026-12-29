@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/audition', '/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
+            if self.path not in EDIT_ROUTES | {'/loudness', '/audition', '/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
@@ -201,6 +201,19 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/loudness':
+                from .loudness import inspect
+                with self.session.lock:
+                    project = self.session.current_project(data)
+                if not self.session.meter.acquire(blocking=False):
+                    return self.reply(dict(error='正在检查响度'), code=409)
+                try:
+                    report = inspect(project.store.root, project.revision)
+                    with self.session.lock:
+                        self.session.current_project(data)
+                    return self.reply(report)
+                finally:
+                    self.session.meter.release()
             if self.path == '/audition':
                 from .candidates import preview, resolve
                 with self.session.lock:

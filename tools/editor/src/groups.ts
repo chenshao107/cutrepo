@@ -3,7 +3,7 @@ import type { Metadata } from "./model";
 export type GroupEdit =
   | { op: "create"; name: string; members: string[] }
   | { op: "duplicate" | "ungroup"; group: string }
-  | { op: "transform"; group: string; changes: Record<string, number | boolean> };
+  | { op: "transform" | "mix"; group: string; changes: Record<string, number | boolean> };
 
 const folded = new Set<string>();
 
@@ -51,6 +51,20 @@ export function groupTree(root: HTMLElement, meta: Metadata, change: (edit: Grou
     const transform = (changes: Record<string, number | boolean>) =>
       change({ op: "transform", group, changes });
     button(tools, spec.hidden ? "显示并恢复声音" : "隐藏并静音", () => transform({ hidden: !spec.hidden }));
+    if (spec.volume !== undefined) {
+      const mix = (changes: Record<string, number | boolean>) => change({ op: "mix", group, changes });
+      const level = document.createElement("input");
+      level.type = "number"; level.min = "0"; level.max = "400"; level.step = "any";
+      level.value = String(Number((spec.volume * 100).toFixed(4)));
+      level.ariaLabel = spec.name + " 组音量百分比";
+      level.onchange = () => {
+        if (level.value && level.reportValidity()) mix({ volume: level.valueAsNumber / 100 });
+      };
+      const label = document.createElement("label");
+      label.append("组音量 ", level, "%");
+      tools.append(label);
+      button(tools, spec.muted ? "恢复组音" : "仅静音", () => mix({ muted: !spec.muted }));
+    }
     button(tools, "复制组", () => change({ op: "duplicate", group }));
     if (!spec.scripted) button(tools, "解组", () => change({ op: "ungroup", group }));
     const form = document.createElement("form");

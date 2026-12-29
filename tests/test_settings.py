@@ -127,6 +127,8 @@ def browser_check(page, url, root):
     page.click('#project-save')
     page.wait_for_function("document.querySelector('#spec').textContent.includes('360p')")
     assert Project.open(root).canvas.size == (640,640)
+    page.click('#meter')
+    page.wait_for_function("document.querySelector('#meter-result').textContent.includes('dBTP')")
     page.click('#project-defaults')
     page.wait_for_function("document.querySelector('#project-info').textContent.includes('仅影响')")
     assert json.loads((root/'config/cutrepo/defaults.json').read_text())['width'] == 640

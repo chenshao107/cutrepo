@@ -161,7 +161,7 @@ export interface Metadata {
   size: [number, number];
   canvas: [number, number];
   controls: Control[];
-  objectGroups?: Record<string, { name: string; members: string[]; hidden: boolean; scripted: boolean }>;
+  objectGroups?: Record<string, { name: string; members: string[]; hidden: boolean; scripted: boolean; volume?: number; muted?: boolean }>;
   layers: LayerInfo[];
   audio?: AudioInfo[];
   audioClock?: { rate: number; block: number };

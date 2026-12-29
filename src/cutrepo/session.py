@@ -49,6 +49,7 @@ class Session:
         self.cancelled = False
         self.published = self.view = None
         self.dependencies = set()
+        self.meter = Lock()
         self.lock = Lock()
         self.closed = Event()
         self.thread = Thread(target=self.watch, daemon=True)
@@ -243,6 +244,8 @@ class Session:
                     raise ValueError('未知编组')
                 if op == 'duplicate':
                     key = project.duplicate(key).id
+                elif op == 'mix':
+                    project.mix_group(key, **data['changes'])
                 elif op == 'transform':
                     project.transform_group(key, **data['changes'])
                 elif op == 'ungroup':

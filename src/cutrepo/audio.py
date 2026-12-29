@@ -62,6 +62,11 @@ class Sound:
         return item
 
 
+def validate_bus(volume, muted):
+    if type(volume) not in (int, float) or not 0 <= volume <= 4 or type(muted) is not bool:
+        raise ValueError('组音量范围为 0 至 400%，静音须为布尔值')
+
+
 def validate(item, values):
     if set(values) != {'start', 'end', 'in_point', *FIELDS}:
         raise ValueError('音频对象属性不完整')
@@ -142,7 +147,11 @@ class Mixer:
         fps = edit.fps
         for item in project.audio:
             style = project.values[item['id']]
-            if item.get('groupHidden') or style['muted'] or not style['volume']:
+            bus = project.groups[item['parent']] if item.get('parent') else {}
+            if bus.get('muted') or item.get('groupHidden') or style['muted'] or not style['volume']:
+                continue
+            style = dict(style, volume=style['volume'] * bus.get('volume', 1))
+            if not style['volume']:
                 continue
             a, b = style['start'] / fps, style['end'] / fps
             ranges = edit.project(a, b, item) if item['anchor'] != 'output' else [(a, b, 0)]

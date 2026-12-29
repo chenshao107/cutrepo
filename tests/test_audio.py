@@ -36,6 +36,18 @@ class AudioTest(unittest.TestCase):
         self.root = copy_demo(tmp.name)
         self.p = Project.open(self.root)
 
+    def test_meter_checks_unclipped_mix_and_silence(self):
+        from cutrepo.loudness import measure
+        clip = ColorClip((4,4), color=(0,0,0), duration=1).with_fps(24)
+        self.assertFalse(measure(clip=clip)['audio'])
+        tone = AudioClip(lambda t: 1.2*np.sin(440*t), duration=1, fps=44100)
+        result = measure(clip=clip.with_audio(tone))
+        self.assertTrue(result['overload'])
+        self.assertIsNotNone(result['lufs'])
+        self.assertGreater(result['truePeak'], 0)
+        mute = AudioClip(lambda t: 0*t, duration=1, fps=44100)
+        self.assertIsNone(measure(clip=clip.with_audio(mute))['lufs'])
+
     def test_audio_is_not_an_image_and_round_trips(self):
         p = self.p
         self.assertFalse(p.layers)

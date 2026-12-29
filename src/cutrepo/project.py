@@ -230,11 +230,30 @@ class Project:
             hidden = key in self._data.get('hiddenGroups', [])
             self.groups[key] = dict(name=obj.name, members=members, hidden=hidden,
                                     scripted=key in declarations)
+            if any(k in members for k in (s['id'] for s in self.audio)):
+                mix = self._data.get('mix', {}).get(key, {})
+                volume = mix.get('volume', spec.get('volume', 1))
+                muted = mix.get('muted', spec.get('muted', False))
+                audio.validate_bus(volume, muted)
+                self.groups[key].update(volume=volume, muted=muted)
+                obj.components['audio'] = Component(
+                    lambda k=key: {f: self.groups[k][f] for f in ('volume', 'muted')},
+                    lambda field, value, k=key: self.mix_group(k, **{field: value}))
             for k in members:
                 item = self._tracks[k]
                 if 'parent' in item:
                     raise ValueError(f'{k} 已属于其他组')
                 item.update(parent=key, groupHidden=hidden)
+
+    def mix_group(self, key, *, volume=None, muted=None):
+        group = self.groups[key]
+        if 'volume' not in group:
+            raise ValueError('组内没有独立音频')
+        level = group['volume'] if volume is None else volume
+        mute = group['muted'] if muted is None else muted
+        audio.validate_bus(level, mute)
+        self._data.setdefault('mix', {})[key] = dict(volume=level, muted=mute)
+        self._index()
 
     def group(self, key, name, members):
         members = list(members)
@@ -252,6 +271,7 @@ class Project:
         if self.groups[key]['scripted']:
             raise ValueError('请在脚本中解除此组')
         del self._data['groups'][key]
+        self._data.get('mix', {}).pop(key, None)
         self._hide_group(key, False)
         self._index()
 
@@ -301,6 +321,8 @@ class Project:
         original = self.groups[key]
         self._data.setdefault('groups', {})[clone] = dict(
             name=original['name'] + ' · 副本', members=members)
+        if 'volume' in original:
+            self._data.setdefault('mix', {})[clone] = dict(volume=original['volume'], muted=original['muted'])
         self._hide_group(clone, original['hidden'])
         return clone
 

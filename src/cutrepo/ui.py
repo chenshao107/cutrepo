@@ -163,7 +163,7 @@ _active_group = None
 
 
 @contextmanager
-def group_object(id, name):
+def group_object(id, name, *, volume=1, muted=False):
     """Group editable tracks without changing their rendering order or clocks."""
     global _active_group
     _check_track(id, name)
@@ -177,7 +177,7 @@ def group_object(id, name):
         members = [item.id for item in layers[start:] + sounds[sound:]]
         if not members:
             raise ValueError('空编组')
-        object_groups[id] = dict(name=name, members=members)
+        object_groups[id] = dict(name=name, members=members, volume=volume, muted=muted)
     finally:
         _active_group = None
 

@@ -28,14 +28,8 @@ def encode(clip, dest, settings):
             rate = int(getattr(sound, 'fps', None) or 48000)
             channels = sound.nchannels
             pcm = Path(tmp)/'audio.raw'
-            length = round(frames * rate / clip.fps)
             with pcm.open('wb') as stream:
-                for start in range(0, length, rate):
-                    times = np.arange(start, min(length, start + rate)) / rate
-                    block = np.asarray(sound.get_frame(times), dtype='<f4')
-                    if block.size != len(times)*channels or not np.isfinite(block).all():
-                        raise ValueError('混音采样数或声道数有误')
-                    stream.write(block.tobytes())
+                write_mix(clip, stream)
             cmd += ['-f', 'f32le', '-ar', str(rate), '-ac', str(channels), '-i', str(pcm)]
         if lossless:
             cmd += ['-c:v', 'ffv1', '-level', '3', '-slicecrc', '1', '-pix_fmt', 'bgr0',
@@ -56,3 +50,17 @@ def encode(clip, dest, settings):
             proc.stdin.close()
             if proc.wait():
                 raise ValueError('FFmpeg 编码失败')
+
+
+def write_mix(clip, stream):
+    """Give encoding and metering exactly the same floating point PCM."""
+    import numpy as np
+    sound = clip.audio
+    rate = int(getattr(sound, 'fps', None) or 48000)
+    length = round(int(clip.duration * clip.fps + 1e-7) * rate / clip.fps)
+    for start in range(0, length, rate):
+        times = np.arange(start, min(length, start + rate)) / rate
+        block = np.asarray(sound.get_frame(times), dtype='<f4')
+        if block.size != len(times)*sound.nchannels or not np.isfinite(block).all():
+            raise ValueError('混音采样数或声道数有误')
+        stream.write(block.tobytes())

@@ -57,6 +57,26 @@ class BindingTest(unittest.TestCase):
         self.assertEqual(self.p.layers[1]['clipId'], clone.id)
         self.assertEqual(len(Mixer(self.p, None).spans), 3)
 
+    def test_audio_bus_leaves_visual_and_member_levels_intact(self):
+        import numpy as np
+        p = self.p
+        p.group('effect', 'Effect', ['sfx', 'lens'])
+        p.objects['effect'].audio.volume = .25
+        def sample():
+            mix = Mixer(p, lambda *_: np.ones((RATE,2)))
+            return mix.samples(np.array([int(1.3*RATE)]))[0,0]
+        self.assertEqual(sample(), .25)
+        self.assertEqual(p.values['sfx']['volume'], 1)
+        p.mix_group('effect', muted=True)
+        self.assertEqual(sample(), 0)
+        self.assertFalse(p.layers[0]['groupHidden'])
+        with self.assertRaises(ValueError):
+            p.mix_group('effect', volume=5)
+        clone = p.duplicate('effect')
+        self.assertEqual(clone.audio.as_dict(), dict(volume=.25, muted=True))
+        p.ungroup('effect')
+        self.assertEqual(sample(), 1)
+
     def test_groups_and_locked_atomicity(self):
         p = self.p
         p.group('effect', 'Effect', ['sfx', 'lens'])

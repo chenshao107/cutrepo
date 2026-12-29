@@ -11,6 +11,28 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
   const info = $("project-info");
   const save = $("project-save", "button");
   const defaults = $("project-defaults", "button");
+  const meter = $("meter", "button"), report = $("meter-result");
+  let measuring = false;
+  meter.onclick = async () => {
+    if (!current || measuring) return;
+    const source = version(current);
+    measuring = true;
+    report.textContent = "分析中…";
+    refresh();
+    try {
+      const res = await fetch("./loudness", { method:"POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ version: current.version, revision: current.layerRevision }) });
+      if (!res.ok) throw Error("请检查工程是否更新，稍后重试");
+      const r = await res.json();
+      report.textContent = !r.audio ? "无音轨" : !Number.isFinite(r.truePeak) ? "静音" :
+        (r.overload ? "真峰值过高 · " : "") + (r.lufs ?? "—") + " LUFS · " + r.truePeak + " dBTP · LRA " + r.lra + " LU";
+    } catch (e) { report.textContent = errorMessage(e); }
+    finally {
+      measuring = false;
+      if (!current || source !== version(current)) report.textContent = "";
+      refresh();
+    }
+  };
   const render = $("project-export", "button");
   let current: ReadyStatus | undefined;
   let base = "";
@@ -32,6 +54,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
     save.disabled = blocked || !dirty || stale;
     $("project-discard", "button").disabled = !dirty || pending;
     defaults.disabled = dirty || blocked;
+    meter.disabled = measuring || defaults.disabled;
     render.disabled = defaults.disabled || !!current.delivery?.busy;
     form.inert = pending;
     if (stale) info.textContent = "工程已更新，请撤销设置草稿后重试。";
@@ -110,6 +133,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
   render.onclick = () => void post("export");
 
   return (s: ReadyStatus) => {
+    if (!current || version(s) !== version(current)) report.textContent = "";
     current = s;
     candidates(s);
     if (!dirty && base !== version(s)) fill(s.settings);

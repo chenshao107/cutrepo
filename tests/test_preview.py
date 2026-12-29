@@ -70,6 +70,47 @@ class PreviewTest(unittest.TestCase):
         with self.assertRaises(Conflict):
             job.current_project(data)
 
+    def test_autosave_then_one_plate_and_undo(self):
+        job = self.session
+        def cut(op, **fields):
+            with job.lock:
+                job.cut(dict(version=job.status['version'], revision=job.view[1],
+                             command=dict(id='clip_0', op=op, **fields)))
+        for end in (9, 8, 7):
+            cut('trim', start=0, end=end)
+            self.assertEqual(job.store.read()[0]['timeline']['clips'][0]['out'], end)
+            self.assertEqual(job.display_project().timeline.length, end)
+        self.assertEqual(self.builds.read_text().splitlines(), ['v1'])
+        self.wait(lambda s: not s.get('cut') and not s['busy'])
+        self.assertEqual(self.builds.read_text().splitlines(), ['v1', 'v1'])
+        cut('undo')
+        self.assertEqual(job.store.read()[0]['timeline']['clips'][0]['out'], 8)
+        self.assertIsNone(job.status['cut']['runs'])  # missing from the new plate
+        job.configure_preview('pause', 10)
+        with self.assertRaises(Conflict):
+            job.cut(dict(version=job.status['version'], revision=job.store.read()[1],
+                         command=dict(op='undo')))
+
+    def test_cut_conflict_and_manual_playback(self):
+        job = self.session
+        job.configure_preview('manual')
+        data = dict(version=self.first, revision=job.view[1],
+                    command=dict(op='trim', id='clip_0', start=2, end=9))
+        with job.lock:
+            job.cut(data)
+            self.assertTrue(job.status['cut']['runs'])
+            self.assertEqual(job.playback.chunk(0, 4), b'RIFF')
+            self.assertEqual(job.playback.chunk(45, 88), bytes(43))
+            with self.assertRaises(Conflict):
+                job.cut(data)
+            data['revision'] = job.view[1]
+            self.main.write_text(SCRIPT + '# external change')
+            with self.assertRaises(Conflict):
+                job.cut(dict(data, command={'op': 'undo'}))
+        time.sleep(1.7)
+        self.assertIsNone(job.job)
+        self.assertEqual(job.status['version'], self.first)
+
     def test_manual_refresh_and_resume_are_independent(self):
         job = self.session
         job.configure_preview('manual')

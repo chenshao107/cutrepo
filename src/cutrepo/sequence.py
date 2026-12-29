@@ -25,9 +25,10 @@ def shot(id, source, start=0, end=None, *, crop=None, audio=True):
 
 
 def _entry(key, clip, offset):
-    _, _, path, (first, stop, fps, *_) = clip._cutrepo_media
+    _, sound, path, (first, stop, _, crop, *_) = clip._cutrepo_media
     return dict(id=key, path=os.path.relpath(path), first=first, offset=offset,
-                end=offset + stop - first, available=clip._cutrepo_frames)
+                end=offset + stop - first, available=clip._cutrepo_frames,
+                direct=clip._cutrepo_h264, sound=sound is not None, crop=crop, size=list(clip.size))
 
 
 def provenance(clip):

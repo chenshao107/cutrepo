@@ -94,6 +94,16 @@ def build():
             audio = cut.audio.get_frame(times)
             self.assertEqual(abs(audio[:900]).max(), 0)
             np.testing.assert_allclose(audio[900:], ref.audio.get_frame(times[900:] + .1))
+            # The web player's range stream includes the last sample on the left
+            # and the first on the right, even for arbitrary byte-range seeks.
+            from cutrepo.playback import Playback
+            from cutrepo.audio import decoder as audio_decoder
+            meta = dict(timeline=edit.data(), playback=dict(sound=True))
+            stream = Playback(edit, meta, '1', Store(Path.cwd()), audio_decoder())
+            raw = stream.chunk(44, 1001) + stream.chunk(1001, stream.size)
+            pcm = np.frombuffer(raw, dtype='<i2').reshape(-1, 2)
+            expected = cut.audio.get_frame(np.arange(len(pcm)) / 44100)
+            np.testing.assert_allclose(pcm / 32767, expected, atol=1/32767)
             split, key = edit.edit('split', start=1)
             copy, key = split.edit('duplicate', id=key)
             self.assertEqual(copy.origin(9)['frame'], 1)

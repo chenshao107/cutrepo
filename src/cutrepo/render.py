@@ -181,6 +181,8 @@ def export(args, parser, project, source, stack, cache):
                     title=getattr(main, 'TITLE', 'main.py'), **info)
         if args.interactive:
             data['build'] = cache.report()
+            data['playback'] = dict(controls=ui.describe(), chapters=getattr(main, 'CHAPTERS', []),
+                                    sound=source.audio is not None, background=options.canvas.background)
         dest.with_suffix('.json').write_text(json.dumps(data, ensure_ascii=False))
 
 

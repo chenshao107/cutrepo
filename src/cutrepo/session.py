@@ -1,8 +1,11 @@
 """A project session owns its watcher, render jobs, review files and revision."""
 import base64
+from collections import deque
+from copy import deepcopy
 import json
 import math
 from pathlib import Path
+from typing import NamedTuple
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -11,6 +14,7 @@ import time
 
 from . import audio, documents, scene, timeline, ui
 from .project import Project
+from .playback import Playback
 from .worker import Worker, terminate
 
 
@@ -34,6 +38,14 @@ def layer_data(project):
 EDIT_ROUTES = {'/candidate', '/groups', '/settings', '/defaults', '/export', '/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
 
 
+class PlayingCut(NamedTuple):
+    version: str
+    id: str
+    revision: str
+    meta: dict
+    playback: Playback
+
+
 class Session:
     def __init__(self, root):
         self.store = scene.Store(root)
@@ -43,6 +55,11 @@ class Session:
         self.status = dict(busy=True, error=None, stale=False)
         self.job = self.export_job = None
         self.playhead = None
+        self.base_meta = self.playback = self.cut_state = None
+        self.cut_deadline = 0.
+        self.previous_playback = self.base_view = None
+        self.cut_history = deque(maxlen=60)
+        self.history_key = None
         self.manual = (self.store.cache / 'manual-preview').is_file()
         self.pause_until = 0.
         self.refresh = False
@@ -123,13 +140,16 @@ class Session:
                     changed = now != self.published
                     if not changed and not paused:
                         self.view = state  # layer-only edits require no video build
+                        if self.cut_state:
+                            self.clear_cut()
                     status['stale'] = self.view is not None and (changed or self.view[1] != state[1])
                     if not self.refresh:
                         if not changed:
                             status.update(busy=False, error=None)
                             attempted = now
                             continue
-                        if now == attempted or paused or (self.manual and self.view is not None):
+                        if (now == attempted or paused or (self.manual and self.view is not None)
+                                or (self.cut_state and time.monotonic() < self.cut_deadline)):
                             status['busy'] = False
                             continue
                     self.refresh = self.cancelled = False
@@ -160,10 +180,12 @@ class Session:
                     inputs = json.loads(report.read_bytes()) if report.exists() else {}
                     if job.returncode:
                         inputs = {**now[1], **inputs}
-                    self.dependencies = set(inputs)
                     attempted = (now[0], {**inputs, 'main.py': now[1]['main.py']})
                     state = self.store.read()
+                    previous = self.dependencies
+                    self.dependencies = set(inputs)
                     if self.changes(state) != attempted:
+                        self.dependencies = previous
                         attempted = None
                         continue
                     if job.returncode:
@@ -172,6 +194,12 @@ class Session:
                     self.worker.reload(version, bool(meta["controls"]) or any(i.get("component") for i in meta["layers"]))
                     self.decode_audio = audio.decoder()
                     self.published, self.view = attempted, state
+                    # Keep the playing transport alive until the client pauses.
+                    self.previous_playback = None
+                    if self.playback and self.cut_state == (state[1], attempted):
+                        self.retain_playback()
+                    self.base_meta = meta
+                    self.clear_cut()
                     status.update(version=version, meta=meta, busy=self.refresh, stale=False)
                 for old in sorted(self.store.cache.glob('[0-9]*.mp4'))[:-2]:
                     self.cleanup(old)
@@ -194,6 +222,108 @@ class Session:
         for file in target.parent.glob(target.stem + '.*'):
             if file.suffix in {'.mp4', '.mp3', '.jpg', '.json', '.png', '.webp', '.tmp'} and file.is_file():
                 file.unlink(missing_ok=True)
+
+    def retain_playback(self):
+        if self.playback:
+            cut = self.status['cut']
+            self.previous_playback = PlayingCut(self.status['version'], cut['id'], cut['revision'],
+                                                self.base_meta, self.playback)
+
+    def clear_cut(self):
+        self.status.pop('cut', None)
+        self.status['meta'] = self.base_meta
+        self.cut_state = self.playback = None
+
+    def cut_project(self, data):
+        """Only the editor's own saved cuts may advance ahead of the plate."""
+        state = self.store.read()
+        version = self.status.get('version')
+        if (not self.base_meta or self.pause_until > time.monotonic()
+                or state[1] != data['revision'] or (data['version'] != version and
+                    not self.matches_playback(data['version'], data['revision']))):
+            raise scene.Conflict('剪辑版本已变化')
+        if self.cut_state:
+            if (state[1], self.changes(state)) != self.cut_state:
+                raise scene.Conflict('工程已从别处修改')
+        else:
+            self.require_current(version)
+            if self.changes(state) != self.published:
+                raise scene.Conflict('工程已更新')
+        meta = self.base_meta
+        if self.cut_state:
+            meta = dict(meta, timeline=self.status['cut']['timeline'])
+        return Project(meta, state, store=self.store)
+
+    def matches_playback(self, version, revision):
+        previous = self.previous_playback
+        return bool(previous and previous.version == version and previous.revision == revision
+                    and self.view[1] == revision and not self.cut_state)
+
+    def can_undo(self, revision):
+        return bool(self.cut_history and self.history_key == (revision, self.published[1]))
+
+    def cut(self, data):
+        """Commit one command under the session lock. Undo includes attached copies."""
+        project = self.cut_project(data)
+        before = deepcopy(project._data)
+        previous = project.timeline.data()
+        command = data['command']
+        undo = command['op'] == 'undo'
+        if undo:
+            if not self.can_undo(project.revision):
+                raise scene.Conflict('撤销记录已过期')
+            saved, timeline_data, selected = self.cut_history[-1]
+            project = Project(dict(self.base_meta, timeline=timeline_data),
+                              (deepcopy(saved), project.revision), store=self.store)
+        else:
+            if command['op'] == 'duplicate' and data.get('withAttached'):
+                selected = project.duplicate(command['id'], with_attached=True).id
+            else:
+                selected = project.edit(**command).id
+            if project.timeline.data() == previous:
+                return selected
+
+        edit = project.timeline
+        playback = Playback(edit, self.base_meta, self.status['version'], self.store, self.decode_audio)
+        raw = self.base_meta['playback']
+        projected = edit.metadata(deepcopy(raw['controls']), raw['chapters'])
+        # Only renderers can publish a new media version. A cut only changes the
+        # time mapping and metadata, so old sprite sheets remain reusable.
+        if not self.can_undo(project.revision):
+            self.cut_history.clear()
+        project.save()
+        if undo:
+            self.cut_history.pop()
+        else:
+            self.cut_history.append((before, previous, command.get('id', previous['ids'][0])))
+        self.history_key = project.revision, self.published[1]
+        state = project._data, project.revision
+        changed = plate(state[0]) != self.published[0]
+        self.status.update(stale=changed, error=None)
+        self.retain_playback()
+        if not changed:
+            self.view = state
+            self.clear_cut()
+        else:
+            if not self.cut_state:
+                self.base_view = self.view
+            self.cut_deadline = time.monotonic() + 1.2
+            self.cut_state = project.revision, (plate(state[0]), self.published[1])
+            self.status['cut'] = dict(id=str(time.time_ns()), revision=project.revision,
+                                      timeline=edit.data(), runs=playback.runs,
+                                      background=raw['background'])
+            if playback.runs:
+                self.playback = playback
+                self.view = state
+                self.status['meta'] = dict(self.base_meta, **projected, duration=edit.length/edit.fps)
+            else:
+                self.playback = None
+                self.view = self.base_view
+                self.status["meta"] = self.base_meta
+        if self.job and not self.cancelled:
+            self.cancelled = True
+            Thread(target=terminate, args=(self.job,), daemon=True).start()
+        return selected
 
     def require_current(self, version):
         status = self.status

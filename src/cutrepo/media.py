@@ -71,6 +71,8 @@ class MediaSource:
         clip._cutrepo_media = (clip.frame_function, getattr(clip.audio, 'frame_function', None),
                                self.path, (first, stop, fps, crop, size, audio))
         clip._cutrepo_frames = reader.frames
+        clip._cutrepo_h264 = (self.path.suffix.lower() == '.mp4'
+                               and self.info.get('video_codec_name') == 'h264')
         clip._cutrepo_views = {'clip_0': (clip.frame_function, clip.audio)}
         return clip
 

@@ -5,6 +5,7 @@
 ## 可选的剪辑工具
 
 - 选题用 `CANDIDATES` 组织 `Candidate` 和原片 `shot`。从外部用 `Project.open().candidates` 读取已选镜头和人工调整，核对后采用。
+- 片头少字用 `p.objects[片段ID].timing.in_point -= 帧数`，片尾少字用 `out_point += 帧数`，后续片段自动顺移。先用 `p.timeline.bounds(p.timeline.owners[i])` 核对原片可用范围，保存后试听切点。固定在成片时间上的对象需另行核对。
 - 滑移和滚动用 `p.edit("slip", id=片段ID, delta=帧数)` 和 `p.edit("roll", id=左片段ID, delta=帧数)`。编组调音用 `p.mix_group(组ID, volume=.8)`，修改后 `p.save()`。
 - 用 `cutrepo loudness` 查混音。多版交付按 `DELIVERIES` 声明，先 `cutrepo deliver --list` 再按名称交付。
 

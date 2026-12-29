@@ -373,7 +373,7 @@ def check(root, browser, url):
     page.click('#undo-cut')
     page.locator('#segments button').first.click()
     page.fill('#out-frame','132')
-    page.click('#trim-fields button')
+    page.click('#trim-fields button[type=submit]')
     page.click('#save-cut')
     page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-5.5)<0.05")
     assert [[c['in'],c['out']] for c in json.loads((root/'scene.json').read_text())['timeline']['clips']] == [[96,132],[0,96]]

@@ -425,6 +425,10 @@
           剪辑轨 <small id="cut-summary"></small><small id="cut-status"></small>
         </summary>
         <div id="segments"></div>
+        <div id="boundary" hidden>
+          <img alt="剪辑边界画面" hidden>
+          <span></span>
+        </div>
         <div class="toolbar">
           <button id="split" data-icon="split">按播放头切开</button>
           <button id="remove-range">删除选区</button>
@@ -441,13 +445,19 @@
         </div>
         <form id="cut-fields">
           <fieldset id="trim-fields">
-            <label
-              >源入帧 <input id="in-frame" type="number" min="0" required
-            /></label>
-            <label
-              >源出帧 <input id="out-frame" type="number" required
-            /></label>
-            <button>修剪</button>
+            <div class="trim-side">
+              <label for="in-frame">入帧</label>
+              <button type="button" data-step="-1" title="片头补一帧">−</button>
+              <input id="in-frame" type="number" required>
+              <button type="button" data-step="1" title="片头剪一帧">+</button>
+            </div>
+            <div class="trim-side">
+              <label for="out-frame" title="不含此帧">出帧</label>
+              <button type="button" data-step="-1" title="片尾剪一帧">−</button>
+              <input id="out-frame" type="number" required>
+              <button type="button" data-step="1" title="片尾补一帧">+</button>
+            </div>
+            <button type="submit">修剪</button>
             <label>偏移帧 <input id="cut-delta" type="number" step="1" value="1"></label>
             <button type="button" id="slip" title="改变取材位置，保持片段时长">滑移</button>
             <button type="button" id="roll" title="移动选中片段的右切点，保持两段总长">滚动右切点</button>

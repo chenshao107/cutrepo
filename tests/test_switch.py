@@ -183,6 +183,48 @@ p.save()
     assert not errors, errors
     print('PASS project close and forget without affecting another preview')
 
+    trim = root/'trim'
+    trim.mkdir()
+    (trim/'main.py').write_text(f"""
+from cutrepo import MediaSource, Sequence, shot
+def build():
+    s = MediaSource({str(b/'overlay.mp4')!r})
+    return Sequence([shot('a', s, .5, 1), shot('b', s, 2, 2.5)]).compose(fps=24)
+""")
+    other.goto(run('open', str(trim)))
+    other.wait_for_function('window.video?.readyState>=2')
+    other.click('button[title="片头补一帧"]')
+    other.wait_for_function("document.querySelector('#in-frame').value === '-1'")
+    other.wait_for_selector('#undo-cut:enabled')
+    other.click('#undo-cut')
+    segment = other.locator('#segments button').first
+    segment.scroll_into_view_if_needed()
+    for edge, sign in [('end', 1), ('start', -1)]:
+        box = segment.locator(f'[data-edge="{edge}"]').bounding_box()
+        x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+        other.mouse.move(x, y)
+        other.mouse.down()
+        duration = int(other.input_value('#out-frame')) - int(other.input_value('#in-frame'))
+        other.mouse.move(x + sign * segment.bounding_box()['width'] * 3/duration, y, steps=4)
+        assert '+3 帧' in other.inner_text('#boundary'), (edge, other.inner_text('#boundary'))
+        other.wait_for_function("""() => {
+            const img = document.querySelector('#boundary img');
+            return !img.hidden && img.naturalWidth && img.closest('div').innerText.includes('+3 帧');
+        }""")
+        other.mouse.up()
+        other.wait_for_selector('#save-cut:enabled')
+        if sign == 1:
+            assert other.input_value('#out-frame') == '15'
+        else:
+            assert other.input_value('#in-frame') == '-3'
+    assert not (trim/'scene.json').exists()
+    other.click('#save-cut')
+    other.wait_for_function("video.readyState>=2 && Math.abs(video.duration-1.25)<0.05")
+    saved = json.loads((trim/'scene.json').read_text())['timeline']
+    assert saved['owners'] == ['a', 'b']
+    assert [(c['in'], c['out']) for c in saved['clips']] == [(-3, 15), (12, 24)]
+    print('PASS ripple trim either edge, boundary stills, undo and apply')
+
 
 if __name__ == '__main__':
     from playwright.sync_api import sync_playwright

@@ -1,3 +1,4 @@
+import { boundaryPreview } from "./boundary";
 import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import type { Metadata, Player, Span, Status, Timeline } from "./model";
@@ -21,10 +22,12 @@ export function setupTimeline({
   controls,
   layers,
 }: Player & { select: (start: number, end: number) => void; loopCut: (time: number) => void; controls: Controls; layers: Layers }) {
+  const preview = boundaryPreview();
   const strip = $("segments"),
-    history: { cuts: Span[]; ids: string[]; bindings: Timeline["bindings"]; attachments: Attachments; index: number }[] = [];
+    history: { cuts: Span[]; owners: Timeline["owners"]; ids: string[]; bindings: Timeline["bindings"]; attachments: Attachments; index: number }[] = [];
   let source: Timeline,
     cuts: Span[],
+    owners: Timeline["owners"],
     ids: string[],
     bindings: Timeline["bindings"],
     attachments: Attachments = {},
@@ -35,7 +38,7 @@ export function setupTimeline({
     busy = false,
     version: string;
   const equal = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
-  const dirty = () => source && (!equal(cuts, source.segments) || !equal(ids, source.ids) || !equal(bindings, source.bindings));
+  const dirty = () => source && (!equal(cuts, source.segments) || !equal(owners, source.owners) || !equal(ids, source.ids) || !equal(bindings, source.bindings));
   const frames = (list: Span[]) => list.reduce((n, [a, b]) => n + b - a, 0);
   function original() {
     const shots = source.shots;
@@ -45,16 +48,16 @@ export function setupTimeline({
   }
 
   // Splitting alone leaves the existing preview valid for further cuts.
-  function coalesce(list: Span[]) {
-    const result: Span[] = [];
-    for (const [a, b] of list) {
+  function coalesce(list: Span[], shots: Timeline["owners"]) {
+    const result: [number, number, string | null][] = [];
+    for (const [i, [a, b]] of list.entries()) {
       const last = result.at(-1);
-      if (last && last[1] === a) last[1] = b;
-      else result.push([a, b]);
+      if (last && last[1] === a && last[2] === shots[i]) last[1] = b;
+      else result.push([a, b, shots[i]]);
     }
     return result;
   }
-  const aligned = () => equal(coalesce(cuts), coalesce(source.segments));
+  const aligned = () => equal(coalesce(cuts, owners), coalesce(source.segments, source.owners));
 
   function update() {
     if (!source) return;
@@ -95,6 +98,14 @@ export function setupTimeline({
     if ($("cut-status").textContent !== text) $("cut-status").textContent = text;
   }
 
+  const shotAt = (i: number) => source.shots?.find(s => s.id === owners[i]);
+  function bounds(i: number): Span {
+    const s = shotAt(i);
+    if (!s) return [0, source.frames];
+    if (s.available === undefined) return [s.offset, s.end];
+    return [s.offset - s.first, s.offset - s.first + s.available];
+  }
+
   function focus(i: number) {
     index = i;
     for (const row of strip.querySelectorAll("button"))
@@ -102,12 +113,83 @@ export function setupTimeline({
     const [a, b] = cuts[i];
     $("in-frame", "input").value = String(a);
     $("out-frame", "input").value = String(b);
-    const shot = source.shots?.find((s) => s.offset <= a && b <= s.end);
-    $("in-frame", "input").min = String(shot?.offset ?? 0);
+    const [lo, hi] = bounds(i);
+    $("in-frame", "input").min = String(lo);
     $("in-frame", "input").max = String(b - 1);
     $("out-frame", "input").min = String(a + 1);
-    $("out-frame", "input").max = String(shot?.end ?? source.frames);
+    $("out-frame", "input").max = String(hi);
+    for (const step of steps) {
+      const left = step.closest(".trim-side")!.contains($("in-frame"));
+      step.disabled = Number(step.dataset.step) < 0 ? (left ? a <= lo : b <= a + 1) : (left ? a >= b - 1 : b >= hi);
+    }
     update();
+  }
+
+  function showEdge(side: 0 | 1, value: number, x: number, y: number) {
+    const [a, b] = cuts[index];
+    const frame = value - side; // the out point is exclusive
+    const shot = shotAt(index);
+    const seconds = (frame + (shot ? shot.first - shot.offset : 0)) / source.fps;
+    const delta = side ? value - b : a - value;
+    const caption = (side ? "末帧" : "首帧") + " " + seconds.toFixed(3) + "s · " +
+      (delta > 0 ? "+" : "") + delta + " 帧";
+    preview.show({ version, revision: layers.revision(), owner: owners[index], frame }, caption, x, y);
+  }
+
+  const steps = document.querySelectorAll<HTMLButtonElement>("#trim-fields [data-step]");
+  for (const step of steps) step.onclick = () => {
+    const side = step.closest(".trim-side")!.contains($("in-frame")) ? 0 : 1;
+    const [start, end] = cuts[index], value = cuts[index][side] + Number(step.dataset.step);
+    const rect = strip.children[index].getBoundingClientRect();
+    showEdge(side, value, side ? rect.right : rect.left, rect.top);
+    preview.dismiss();
+    void change({ op: "trim", start: side ? start : value, end: side ? value : end });
+  };
+
+  function handle(item: HTMLButtonElement, i: number, side: 0 | 1) {
+    const grip = document.createElement("span");
+    grip.dataset.edge = side ? "end" : "start";
+    grip.title = side ? "拖动修剪片尾，后续片段跟随" : "拖动修剪片头，后续片段跟随";
+    grip.onclick = e => e.stopPropagation();
+    grip.onpointerdown = down => {
+      if (down.button !== 0 || !down.isPrimary || $("trim-fields", "fieldset").disabled) return;
+      down.preventDefault();
+      video.pause();
+      focus(i);
+      const rect = item.getBoundingClientRect(), [a, b] = cuts[i], [lo, hi] = bounds(i);
+      const scale = (b - a) / rect.width;
+      const edge = cuts[i][side];
+      let value = edge;
+      grip.setPointerCapture(down.pointerId);
+      function move(e: PointerEvent) {
+        const raw = edge + Math.round((e.clientX - down.clientX) * scale);
+        value = side ? Math.max(a + 1, Math.min(hi, raw)) : Math.max(lo, Math.min(b - 1, raw));
+        const dx = (value - edge) / scale;
+        grip.style.transform = "translateX(" + dx + "px)";
+        $(side ? "out-frame" : "in-frame", "input").value = String(value);
+        showEdge(side, value, (side ? rect.right : rect.left) + dx, rect.top);
+      }
+      item.classList.add("trimming");
+      move(down);
+      grip.onpointermove = move;
+      grip.onlostpointercapture = () => {
+        grip.onpointermove = grip.onpointerup = null;
+        item.classList.remove("trimming");
+        grip.style.transform = "";
+        if (item.isConnected) focus(i);
+        preview.hide();
+      };
+      grip.onpointerup = e => {
+        move(e);
+        grip.onlostpointercapture = grip.onpointermove = grip.onpointerup = null;
+        item.classList.remove("trimming");
+        grip.style.transform = "";
+        preview.dismiss();
+        if (value !== edge && !$("trim-fields", "fieldset").disabled)
+          void change({ op: "trim", start: side ? a : value, end: side ? value : b });
+      };
+    };
+    item.append(grip);
   }
 
   function draw() {
@@ -120,12 +202,11 @@ export function setupTimeline({
       item.style.flexGrow = String(b - a);
       item.textContent =
         String(i + 1).padStart(2, "0") + " · " + ((b - a) / source.fps).toFixed(2) + "s";
-      const refs = (source.shots ?? []).flatMap((s) => {
-        const l = Math.max(a, s.offset), r = Math.min(b, s.end);
-        if (l >= r) return [];
-        const seconds = (f: number) => ((f - s.offset + s.first) / source.fps).toFixed(3);
-        return [s.path + " · " + seconds(l) + "–" + seconds(r) + " s"];
-      });
+      handle(item, i, 0);
+      handle(item, i, 1);
+      const s = shotAt(i);
+      const seconds = (f: number) => ((f - s!.offset + s!.first) / source.fps).toFixed(3);
+      const refs = s ? [s.path + " · " + seconds(a) + "–" + seconds(b) + " s"] : [];
       item.title = [ids[i] + " · 工程帧 [" + a + ", " + b + ")", ...refs].join("\n");
       item.onclick = () => {
         focus(i);
@@ -141,7 +222,7 @@ export function setupTimeline({
     focus(Math.min(index, cuts.length - 1));
   }
 
-  const draft = () => ({ ...source, segments: cuts, ids, bindings });
+  const draft = () => ({ ...source, segments: cuts, ids, bindings, owners });
   async function change(command: Command, withAttached = false) {
     if (pending || saving || busy) return;
     video.pause();
@@ -165,9 +246,10 @@ export function setupTimeline({
       if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "片段操作失败，请核对工程版本和帧范围");
       const next: { timeline: Timeline; selected: string; attachments: Attachments } = await res.json();
       if (version !== base) return;
-      history.push({ cuts, ids, bindings, attachments, index });
+      history.push({ cuts, owners, ids, bindings, attachments, index });
       attachments = next.attachments;
       cuts = next.timeline.segments;
+      owners = next.timeline.owners;
       ids = next.timeline.ids;
       bindings = next.timeline.bindings;
       index = ids.indexOf(next.selected);
@@ -188,12 +270,15 @@ export function setupTimeline({
   $("undo-cut", "button").onclick = () => {
     const previous = history.pop();
     if (!previous) return;
-    ({ cuts, ids, bindings, attachments, index } = previous);
+    preview.hide();
+    ({ cuts, owners, ids, bindings, attachments, index } = previous);
     draw();
   };
   $("discard-cut", "button").onclick = () => {
     history.length = 0;
     attachments = {};
+    preview.hide();
+    owners = source.owners;
     cuts = source.segments;
     bindings = source.bindings;
     ids = source.ids;
@@ -249,6 +334,9 @@ export function setupTimeline({
       attachments = {};
       $("edit").hidden = !source;
       if (source) {
+        preview.hide();
+        owners = source.owners ?? source.segments.map(() => null);
+        source.owners = owners;
         cuts = source.segments;
         bindings = source.bindings;
         ids = source.ids;

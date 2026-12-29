@@ -12,7 +12,7 @@ import traceback
 
 
 def serve(pipe):
-    stack = None
+    stack = source = None
     try:
         from .render import preview_image
         from . import layers
@@ -32,6 +32,17 @@ def serve(pipe):
         while True:
             command, target, values = json.loads(pipe.recv_bytes())
             try:
+                if command == 'boundary':
+                    import numpy as np
+                    from PIL import Image
+                    ui.update(saved)
+                    frame = edit.boundary(source, *target)
+                    image = Image.fromarray(np.asarray(frame, dtype=np.uint8)).convert('RGB')
+                    image.thumbnail((384, 216))
+                    buf = BytesIO()
+                    image.save(buf, 'JPEG', quality=88)
+                    pipe.send_bytes(b'I' + buf.getvalue())
+                    continue
                 if command == 'document':
                     ui.update(saved)
                     index, cue = target
@@ -75,6 +86,8 @@ def serve(pipe):
     finally:
         if stack is not None:
             stack.close()
+        if source is not None:
+            source.close()
         pipe.close()
 
 

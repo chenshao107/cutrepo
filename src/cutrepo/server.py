@@ -196,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/loudness', '/audition', '/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
+            if self.path not in EDIT_ROUTES | {'/boundary', '/loudness', '/audition', '/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
@@ -209,6 +209,12 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/boundary':
+                with self.session.lock:
+                    self.session.current_project(data)
+                target = [data['owner'], data['frame']]
+                image = self.session.worker.request(data['version'], 'boundary', target, {})
+                return self.reply(image, 'image/jpeg')
             if self.path == '/loudness':
                 from .loudness import inspect
                 with self.session.lock:

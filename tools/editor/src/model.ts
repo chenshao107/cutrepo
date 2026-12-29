@@ -7,7 +7,8 @@ export interface Timeline {
   ids: string[];
   segments: Span[];
   bindings: Record<string, number>[];
-  shots?: { id: string; path: string; offset: number; end: number; first: number }[];
+  owners: (string | null)[];
+  shots?: { id: string; path: string; offset: number; end: number; first: number; available?: number }[];
 }
 
 export interface Playhead {

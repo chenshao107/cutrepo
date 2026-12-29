@@ -189,8 +189,9 @@ export function setupLayers({
       if (base === undefined) return [];
       a -= base;
       b -= base;
-      const l = Math.max(a, start),
-        r = Math.min(b, end);
+      const shot = item.anchor === "source" ? geometry.shots?.find(s => s.id === geometry.owners?.[i]) : undefined;
+      const l = Math.max(a, start, shot?.offset ?? a),
+        r = Math.min(b, end, shot?.end ?? b);
       return l < r ? [[offset + l - a, offset + r - a]] : [];
     });
   }

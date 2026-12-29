@@ -200,6 +200,18 @@ def browser_check(page, url, root):
     page.click('#play')
     page.wait_for_function('played.some(([i,,n])=>i>=0 && n===44100)')
     page.evaluate('video.pause()')
+    page.click('.make-group summary')
+    page.locator('.make-group input[type=checkbox]').nth(0).check()
+    page.locator('.make-group input[type=checkbox]').nth(1).check()
+    page.click('.make-group button')
+    level = page.locator('.group-actions input').first
+    level.fill('65')
+    level.press('Tab')
+    page.wait_for_function("document.querySelector('.group-actions input')?.value === '65' && !document.querySelector('#hierarchy').inert")
+    page.get_by_text('仅静音', exact=True).first.click()
+    page.get_by_text('恢复组音', exact=True).first.wait_for()
+    bus, = json.loads((root/'scene.json').read_text())['mix'].values()
+    assert bus == {'volume': .65, 'muted': True}
     assert not errors, errors
     print('PASS sound lanes, drag, Web Audio draft, mute/undo, trim, fades, copy and reload')
 

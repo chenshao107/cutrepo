@@ -64,3 +64,23 @@ def open_source(root, port, ref):
         raise ValueError('无法启动 code，请在目标 VS Code 终端重新运行 cutrepo open') from None
     if result.returncode or b'Unable to connect' in result.stderr or b'Error when invoking' in result.stderr:
         raise ValueError('VS Code 连接失败，请在目标终端重新运行 cutrepo open')
+
+
+def open_git(root, port):
+    """Activate the optional workspace extension through the same CLI window binding."""
+    from .checkpoints import Checkpoints
+    if not (root / 'main.py').is_file():
+        raise ValueError('工程缺少 main.py')
+    checkpoints = Checkpoints(root)
+    with checkpoints._locked():
+        checkpoints.history.ensure(create=True)
+    marker = root / '.review' / 'open.cutrepo-scm'
+    if marker.resolve() != marker:
+        raise ValueError('无效的工程目录')
+    marker.parent.mkdir(exist_ok=True)
+    if not marker.exists():
+        with marker.open('x') as target:
+            target.write('CutRepo · Git\n\n按 Ctrl+Shift+G 打开 VS Code 源代码管理。\n'
+                         '多仓库工作区请选中当前作品，也可用“Git: 打开存储库”指定作品目录。\n'
+                         '安装可选的 CutRepo Git 工作区扩展后，点击按钮即可自动进入。\n')
+    open_source(root, port, dict(path=str(marker.relative_to(root)), line=1))

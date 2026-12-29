@@ -68,6 +68,23 @@ export function setupCheckpoints(hasDraft: () => boolean) {
     await diff();
   }
 
+  const git = $("checkpoint-git", "button");
+  git.onclick = async () => {
+    const status = $("checkpoint-git-status");
+    git.disabled = true;
+    try {
+      const response = await fetch("./git", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!response.ok) throw Error((await response.json()).error || "请检查 VS Code 连接");
+      status.textContent = "已发送到 VS Code。未装扩展时按 Ctrl+Shift+G。";
+    } catch (err) {
+      status.textContent = errorMessage(err);
+    } finally {
+      git.disabled = false;
+    }
+  };
+
   section.ontoggle = () => { if (section.open) void run(() => load()); };
   pick.onchange = () => run(diff);
   $("checkpoint-refresh").onclick = () => run(() => load(pick.value));

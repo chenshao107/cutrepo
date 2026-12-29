@@ -76,7 +76,7 @@ p.save()
 
 ## 安装与启动
 
-首次在引擎仓库根目录安装，使用 Python 3.10 以上版本。
+首次在引擎仓库根目录安装，使用 Python 3.10 以上版本，新建工程和版本管理需要 Linux 版 Git。
 
 ```bash
 python3 -m venv .venv
@@ -771,9 +771,11 @@ with ui.group_object("sales_fx", "弹幕放大镜"):
 
 ### Git 版本与批量改稿
 
-新建作品需要 Linux Git，建议 2.34 以上。`cutrepo init` 和网页新建会初始化独立仓库，生成 .gitignore 并提交初始模板。所有提交只保存在本地。已有作品在第一次创建检查点时启用 Git，已有独立仓库直接复用。上层仓库管理的子目录使用作品内的 `.cutrepo/history.git`，避免修改上层仓库。上层已忽略的目录和独立旧工程会初始化本地仓库，默认忽略规则放在 .git/info/exclude，保留原 .gitignore。
+新建作品需要 Linux Git，建议 2.34 以上。`cutrepo init` 和网页新建会初始化独立仓库，生成 .gitignore 并提交初始模板。所有提交只保存在本地。已有作品在第一次创建检查点或点击「VS Code Git」时启用 Git，已有独立仓库直接复用。上层仓库管理的子目录使用作品内的 `.cutrepo/history.git`，避免修改上层仓库。上层已忽略的目录和独立旧工程会初始化本地仓库，默认忽略规则放在 .git/info/exclude，保留原 .gitignore。
 
-在网页「工程设置 / 导出 → 版本历史与检查点」创建版本、核对差异或恢复。也可在作品目录执行下列命令，支持 `--project 目录`，无需启动预览或加载作品脚本。
+在网页「工程设置 / 导出 → 版本历史与检查点」创建版本、对比画面或恢复。点击「VS Code Git ↗」在绑定的工作区查看代码差异、暂存和提交。自动切换到源代码管理需要在目标环境安装 [CutRepo · Git 工作区扩展](tools/vscode-scm/README.md)，未安装时可按 Ctrl+Shift+G。多个仓库共用窗口时，请核对选中的仓库。该按钮不切换到所选历史版本。私有检查点在 CutRepo 中选择，VS Code 默认展示常规 Git 分支。
+
+也可在作品目录执行下列命令，支持 `--project 目录`，无需启动预览或加载作品脚本。
 
 ```bash
 cutrepo checkpoint create "修改弹幕放大镜前"

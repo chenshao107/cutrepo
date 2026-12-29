@@ -85,6 +85,11 @@ class EditorTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     editor.bind(root, 8888, root/'child')
                 self.assertEqual(run.call_count, 2)
+                with patch('cutrepo.history.History.ensure'):
+                    editor.open_git(root, 8888)
+                self.assertEqual(run.call_args.args[0], ['/opt/code', folder, '--goto',
+                    str(root/'.review/open.cutrepo-scm')+':1:1'])
+                self.assertEqual(run.call_args.kwargs['env']['VSCODE_IPC_HOOK_CLI'], folder+'/cli.sock')
 
 
 class ForwardingTest(unittest.TestCase):

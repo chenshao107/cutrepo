@@ -95,6 +95,7 @@
 ## 时间线与脚本
 
 - 批量改稿前在作品目录运行 `cutrepo checkpoint create "改前说明"`，可用多个 `--note ID` 指定反馈。改后用 `cutrepo checkpoint diff ID` 核对并交代改动。检查点只覆盖已保存的创作文件，详见 README。恢复需先让用户确认整批回退范围，遇到版本冲突先核对新增手改。暂停预览和提交引擎都不能代替作品检查点。
+- 作品检查点保存在本地 Git 独立引用中。核对可信版本的成片可用 `cutrepo checkpoint compare ID --time 秒数 --output 新目录`，加 `--other ID` 可指定第二个历史版本。网页展示画面和对象属性，代码差异交给 VS Code Git。保护用户的分支、暂存区和手改，勿用 checkout 覆盖当前工程来做对比。
 - 多段一倍速录播优先用 `Sequence` 和 `shot`，镜头 ID 要稳定。用 `p.timeline.origin(成片帧)` 和反馈的 origin 回查素材。无法确定来源时回到脚本核对。某一次出现专属的图层或声音用 `anchor=clip("镜头ID")`，时间从该实例初始入点算起。关联的图层和声音可用 `ui.group_object` 编组。用 `p.groups` 检查成员和整组显隐。
 
 - 用 `p.timeline.ids` 和 `p.timeline.segments` 对照片段，反馈中的 clip 指向播放头所在片段。用 `p.edit` 执行切分、移动和修剪。segments 是按成片顺序排列的 build() 输出帧区间，左闭右开。保留人工切点，避免在 Python 中再剪一遍。脚本内章节、对象使用 build() 的时间。

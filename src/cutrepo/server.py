@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
+            if self.path not in EDIT_ROUTES | {'/git', '/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
@@ -201,6 +201,12 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/git':
+                try:
+                    editor.open_git(self.session.store.root, self.server.server_port)
+                except (ValueError, OSError) as exc:
+                    return self.reply({'error': str(exc)}, code=422)
+                return self.reply({'ok': True})
             if self.path == '/checkpoint':
                 from .checkpoints import Checkpoints
                 try:

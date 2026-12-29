@@ -32,13 +32,17 @@ def create(root):
         raise ValueError('新工程需使用空目录，已有工程请直接打开')
     from .settings import Settings, new_settings
     prefs = new_settings()
-    template = (Path(__file__).parent/'templates/main.py').read_text()
+    templates = Path(__file__).parent / 'templates'
+    template = (templates/'main.py').read_text()
+    guide = (templates/'project.agents.md').read_bytes()
     if prefs != Settings():
         template = template.replace('Canvas.landscape()', repr(prefs.canvas))
         template += (f'\nPREVIEW_HEIGHT = {prefs.preview_height}\n'
                      f'EXPORT_PRESET = {prefs.preset!r}\nEXPORT_CRF = {prefs.crf}\n')
     with (root/'main.py').open('x') as target:
         target.write(template)
+    with (root/'AGENTS.md').open('xb') as target:
+        target.write(guide)
     from .history import initialize
     initialize(root.resolve())
 

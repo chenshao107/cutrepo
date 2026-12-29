@@ -1,9 +1,11 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from cutrepo import Conflict
 from cutrepo.checkpoints import Checkpoints
@@ -76,6 +78,38 @@ class CheckpointTest(unittest.TestCase):
         diff = run('diff', key)
         run('restore', key, '--against', diff['against'])
         self.assertEqual(len(run('list')), 2)
+
+    def test_project_guide_respects_global_ignore(self):
+        from cutrepo.library import create
+        ignore = self.root / 'git/ignore'
+        ignore.parent.mkdir()
+        ignore.write_text('AGENTS.md\n')
+        work = self.root / 'local'
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root), HOME=str(self.root)):
+            create(work)
+            self.assertTrue((work/'AGENTS.md').is_file())
+            git = Checkpoints(work).history.git
+            self.assertEqual(git('ls-files', 'AGENTS.md'), b'')
+            self.assertEqual(git('status', '--porcelain'), b'')
+
+    def test_project_guide_survives_restore(self):
+        from cutrepo.library import create
+        work = self.root / '新作品'
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root), HOME=str(self.root)):
+            create(work)
+        cp = Checkpoints(work)
+        guide = work / 'AGENTS.md'
+        self.assertIn('cutrepo checkpoint create', guide.read_text())
+        self.assertEqual(cp.history.git('show', 'HEAD:AGENTS.md'), guide.read_bytes())
+        initial, = cp.run('list')
+        guide.write_text('保留我的工作习惯')
+        (work / 'main.py').write_text('# edited')
+        with self.assertRaises(ValueError):
+            create(work)
+        diff = cp.run('diff', id=initial['id'])
+        self.assertEqual(diff['changes'], {'main.py': '修改'})
+        cp.run('restore', id=initial['id'], against=diff['against'])
+        self.assertEqual(guide.read_text(), '保留我的工作习惯')
 
     def test_git_isolation_and_commits(self):
         from cutrepo.library import create

@@ -71,6 +71,9 @@ def check(browser, root):
     print('PASS home, create and CLI reuse')
     b = root/'另一个'
     subprocess.run([CLI, 'init', str(b)], check=True)
+    assert 'cutrepo checkpoint create' in (a/'AGENTS.md').read_text()
+    assert (a/'AGENTS.md').read_bytes() == (b/'AGENTS.md').read_bytes()
+    print('PASS web and CLI create the same standalone agent guide')
     # Use the first project's rendered video as a silent overlay in the second.
     with urlopen(first + fetch(first+'status')['version'] + '.mp4') as video:
         (b/'overlay.mp4').write_bytes(video.read())

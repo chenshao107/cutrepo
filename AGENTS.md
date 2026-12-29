@@ -92,10 +92,12 @@
 - 若当前环境只能无头运行，说明限制并提供原页链接，确认能否在同一会话继续。不要假设 Windows 浏览器与 WSL 工具共享登录态。等待期间继续其他剪辑工作。未取得指定素材时可用临时占位并标明，不能默默替换。会员、付费、切片权限及发布授权需单独核实。
 - B 站可先用 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的 `--no-playlist -F` 检查指定稿件的可用格式。若需要扫码，可选用 [BBDown](https://github.com/nilaoda/BBDown) 的 `BBDown login`，再用同一工具获取指定分 P。先核对本机版本和帮助。下载后检查实际分 P、时长、清晰度和音轨，抽帧确认绿幕与动作，保留来源页及已知使用条件。
 
+## 作品版本管理
+
+剪辑前读取作品的 `AGENTS.md`。旧作品缺少版本指引时，参考[作品指引模板](src/cutrepo/templates/project.agents.md)。批量改稿、尝试新方案或可能覆盖手调前主动保护现状，阶段验收后和用户认可时保存具名版本。日常保存用作品目录的 `cutrepo checkpoint`，无需用户操作 Git。网页展示画面和对象属性，代码差异交给 VS Code Git。局部恢复只合并指定内容，整版恢复先核对用户授权和受影响的文件。
+
 ## 时间线与脚本
 
-- 批量改稿前在作品目录运行 `cutrepo checkpoint create "改前说明"`，可用多个 `--note ID` 指定反馈。改后用 `cutrepo checkpoint diff ID` 核对并交代改动。检查点只覆盖已保存的创作文件，详见 README。恢复需先让用户确认整批回退范围，遇到版本冲突先核对新增手改。暂停预览和提交引擎都不能代替作品检查点。
-- 作品检查点保存在本地 Git 独立引用中。核对可信版本的成片可用 `cutrepo checkpoint compare ID --time 秒数 --output 新目录`，加 `--other ID` 可指定第二个历史版本。网页展示画面和对象属性，代码差异交给 VS Code Git。保护用户的分支、暂存区和手改，勿用 checkout 覆盖当前工程来做对比。
 - 多段一倍速录播优先用 `Sequence` 和 `shot`，镜头 ID 要稳定。用 `p.timeline.origin(成片帧)` 和反馈的 origin 回查素材。无法确定来源时回到脚本核对。某一次出现专属的图层或声音用 `anchor=clip("镜头ID")`，时间从该实例初始入点算起。关联的图层和声音可用 `ui.group_object` 编组。用 `p.groups` 检查成员和整组显隐。
 
 - 用 `p.timeline.ids` 和 `p.timeline.segments` 对照片段，反馈中的 clip 指向播放头所在片段。用 `p.edit` 执行切分、移动和修剪。segments 是按成片顺序排列的 build() 输出帧区间，左闭右开。保留人工切点，避免在 Python 中再剪一遍。脚本内章节、对象使用 build() 的时间。
@@ -112,6 +114,6 @@
 - 视频叠加用 `ui.video`，在脚本里用秒指定 start、end 和素材入点 in_point，长素材只声明所需片段。绿幕可用 `process=green_screen`（从 cutrepo.video 导入）。图层静音，声音单独混合。用工程帧号同时更新 start 和 end 来移动，单独修改 start 会同步修剪素材。检查切点两侧、透明边缘及字幕遮挡。
 - 需要单独试听、移动或静音的声音用 `ui.audio` 声明，避免在 `build()` 重复混入。碰撞等音效默认固定成片，跟随台词剪切或重复时用 `anchor="source"`。长素材指定 `in_point` 和 `end`。用 `p.move(id, 入帧)` 移动整条，单改 `obj.timing.start` 会修剪。用 `obj.audio` 读写音量、静音、锁定和淡入淡出。用网页试听草稿，用导出片段核对落点、叠加音量和切点。
 
-## Git 提交
+## 引擎开发的 Git 提交
 
 完成并验证一组相关改动后，主动按逻辑单元提交到本地 Git，无需用户提醒。提交前核对差异，只暂存本次任务相关内容，保留用户的其他改动。推送远程仓库需另有授权。

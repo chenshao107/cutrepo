@@ -54,7 +54,11 @@ def initialize(root):
     """Only for a newly created, empty project."""
     _git(root, 'init', '-q', '-b', 'main', '--template=')
     (root / '.gitignore').write_bytes(IGNORE.read_bytes())
-    _git(root, 'add', '--', 'main.py', '.gitignore')
+    # A global ignore for agent instructions should keep the guide local.
+    files = ['main.py', '.gitignore']
+    if not _git(root, 'check-ignore', 'AGENTS.md', allow=(1,)):
+        files.append('AGENTS.md')
+    _git(root, 'add', '--', *files)
     _git(root, 'commit', '-qm', '初始化 CutRepo 工程', '--no-gpg-sign')
 
 

@@ -101,7 +101,7 @@ cutrepo status .
 cutrepo render output/final.mp4
 ```
 
-- `init` 在空目录或新目录生成最小 `main.py`，已有文件会保留。直接打开已有工程时可跳过这一步。
+- `init` 在空目录或新目录生成 `main.py`、`AGENTS.md` 和 `.gitignore`，并创建首个本地提交。已有工程请直接打开。
 - `open` 会复用本机服务，按需在后台启动并打印工程地址。加 `--browser` 可尝试唤起浏览器。前台运行用 `cutrepo serve`，服务命令支持 `--port` 或环境变量 `CUTREPO_PORT`，默认 8787。
 - `cutrepo list` 列出最近工程和运行状态，`cutrepo status 路径` 查看指定工程的预览、反馈和错误。
 - 关闭页面后工程仍可继续构建。在首页点「关闭工程」或执行 `cutrepo close 路径` 释放该工程的进程。移除记录只影响最近列表。执行 `cutrepo stop` 会关闭整个服务。
@@ -770,6 +770,10 @@ with ui.group_object("sales_fx", "弹幕放大镜"):
 在网页「图层与音频」里可新建、折叠或复制组，应用组变换和整组隐藏。组内仍按全局 z 合成，成员可以独立编辑。Python 对应 `p.group("fx", "提示", ["arrow", "ding"])`（仅未编组成员）、`p.transform_group("sales_fx", dx=-10, scale=1.1, frames=2)`、`p.duplicate("sales_fx")` 和 `p.save()`。缩放以可视成员中心点的平均位置为中心，一次性写回成员变换。整组隐藏同时关闭声音，重新显示时保留原有单项状态。组内有锁定对象时不能整体变换，时间依据不同只能调空间和显隐。当前为单层编组，脚本定义的组在脚本中解除，网页或 Python 新建的组可用 `p.ungroup(id)`。用 `p.objects[id].parent` 读取父组，`p.objects[id].clip_id` 读取片段绑定，`p.groups` 列出成员。参数分栏仍用 ui.group。
 
 ### Git 版本与批量改稿
+
+可以直接告诉 Agent「留着这版，再试一版快节奏的」「对比两版第 12 秒」「只把字幕换回上一版，保留我调好的位置」。新作品自带一份可编辑的 [AGENTS.md](src/cutrepo/templates/project.agents.md)。遵循该指引的 Agent 会在尝试新方案前保留现状，完成一个阶段或收到认可后主动保存具名版本。连续微调可以合并保存。仅在网页里操作时，想保留某一版请点「创建」。
+
+指引默认随初始提交保存。若个人 Git 规则忽略了 `AGENTS.md`，指引仅保存在本机。恢复剪辑检查点时保留你对指引的修改。打开旧作品不会自动增改指引，Agent 可直接参考上面的模板。版本保存在本机，原始素材仍需独立保管。
 
 新建作品需要 Linux Git，建议 2.34 以上。`cutrepo init` 和网页新建会初始化独立仓库，生成 .gitignore 并提交初始模板。所有提交只保存在本地。已有作品在第一次创建检查点或点击「VS Code Git」时启用 Git，已有独立仓库直接复用。上层仓库管理的子目录使用作品内的 `.cutrepo/history.git`，避免修改上层仓库。上层已忽略的目录和独立旧工程会初始化本地仓库，默认忽略规则放在 .git/info/exclude，保留原 .gitignore。
 

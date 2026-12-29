@@ -1,6 +1,8 @@
 # CutRepo
 
-[中文](README.md) · [Examples](#examples) · [Development](docs/development.md) · [MIT License](LICENSE)
+[![CI](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml)
+
+[中文](README.md) · [Examples](#examples) · [Architecture (中文)](ARCHITECTURE.md) · [Development](docs/development.md) · [MIT License](LICENSE)
 
 **Write video edits in Python with a coding agent. Fine-tune them in a local browser.**
 

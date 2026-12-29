@@ -1,4 +1,4 @@
-[CutRepo](../README.md) / [文档目录](../README.md#使用手册)
+[CutRepo](../README.md) / [文档目录](../README.md#使用手册) / [架构设计](../ARCHITECTURE.md)
 
 # 开发与测试
 

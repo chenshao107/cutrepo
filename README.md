@@ -1,6 +1,8 @@
 # CutRepo
 
-[English](README.en.md) · [快速开始](#快速开始) · [示例工程](#示例工程) · [使用手册](#使用手册) · [MIT 许可](LICENSE)
+[![CI](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml)
+
+[English](README.en.md) · [快速开始](#快速开始) · [示例工程](#示例工程) · [使用手册](#使用手册) · [架构设计](ARCHITECTURE.md) · [MIT 许可](LICENSE)
 
 **让 Coding Agent 用 Python 写剪辑逻辑，在浏览器里亲手调效果。**
 
@@ -76,6 +78,7 @@ cutrepo open .
 | 调整剪点、查回原片、操作时间线和编组 | [剪辑与对象](docs/editing.md) |
 | 定义控件、字幕、动画、视频叠加和独立音轨 | [Python 与图层](docs/effects.md) |
 | 设置画布、优化预览、检查响度、多版本交付 | [渲染与交付](docs/rendering.md) |
+| 理解 Python 与网页如何共享工程、映射原片和更新预览 | [架构设计](ARCHITECTURE.md) |
 | 修改引擎、构建前端、运行测试 | [开发指南](docs/development.md) |
 
 ## 许可证

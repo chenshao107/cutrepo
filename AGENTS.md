@@ -8,7 +8,7 @@
 ## 开发前端
 
 - 前端脚本在 `tools/editor/src/*.ts`，共享类型在 `model.ts`。工程列表模板在 `tools/editor/src/home.html`，审片页模板和样式在 `src/cutrepo/web/`。
-- 修改脚本或工程列表模板后，在 `tools/editor/` 运行 `npm run build` 和 `npm test`。首次开发先执行 `npm ci`。将生成的 `src/cutrepo/web/editor.js`、`src/cutrepo/web/home.html` 与源码一起提交，不要手改生成文件。交互改动用 README 中的浏览器测试验证。
+- 修改脚本或工程列表模板后，在 `tools/editor/` 运行 `npm run build` 和 `npm test`。首次开发先执行 `npm ci`。将生成的 `src/cutrepo/web/editor.js`、`src/cutrepo/web/home.html` 与源码一起提交，不要手改生成文件。交互改动用[开发手册](docs/development.md)中的浏览器测试验证。
 
 ## 协作模式
 
@@ -47,14 +47,14 @@
 - 通用源码参数用 `ui.source`。独立的源码图层优先用 `ui.html`、`ui.svg`。其他文本格式在创作工程内用 `ui.source_layer(..., render=draw, language="csv", size=(w, h))`，见 `examples/chart/`。读取 `doc.text` 绘制固定尺寸的 Pillow 图片，额外文件用 `depends_on` 声明。不要把具体格式的分支加进引擎或前端。
 - 图层实例用 `obj.sources[源码ID]` 读写，保留用户覆盖。测试预览、还原、复制、保存重开和导出。语言标记只决定编辑模式，使用对应的解析器，避免将输入直接传给 eval 或 shell。
 - 静态图文面板优先用 `ui.html(..., Path("scenes/card.html"), size=...)`，内联布局显式传 `layout=True`。矢量图用 `ui.svg`，图片和字体放在 `assets/`。需要分别选中和调时的元素分别声明图层。改共享文件前确认实例是否已有覆盖。参考 `examples/layout/`。
-- 把人想调整的创作意图变成可选的具名控件。一个控件可以联动多个模块。参考 main.py 和 README.md，避免让前端依赖具体的特效。
+- 把人想调整的创作意图变成可选的具名控件。一个控件可以联动多个模块。参考 main.py 和[控件手册](docs/effects.md)，避免让前端依赖具体的特效。
 - 先用 `from cutrepo import Project` 和 `p = Project.open()` 检查工程。用 `p.objects[id].describe()` 看组件和当前值。用户手调与 Agent 编辑都用同一个对象模型。修改实例后调用 `p.save()`。若抛出 `cutrepo.Conflict`，重新打开并核对差异。保留已有 ID 和用户设置。
 - 逐帧计算中读取控件的 .value 才能随试调实时变化。构建期读取的值和声音需要应用后验证。避免在模块加载或 build() 里重复执行外部任务。
 - 用 ui.object 按可独立调试的效果或对象组织控件，ui.group 在对象内分组。声明只控制筛选和定位，实际效果范围由脚本实现。
 
 ## 录播与长素材选材
 
-- 需要挑片段、比较多场素材或回查剧情时，参考 [选材 Skill](.agents/skills/cutrepo-select-footage/SKILL.md)。可直接读全文、搜索原话或按需使用 [本地选材工具](README.md#本地选材工具)。有明确剪点时可跳过选材。
+- 需要挑片段、比较多场素材或回查剧情时，参考 [选材 Skill](.agents/skills/cutrepo-select-footage/SKILL.md)。可直接读全文、搜索原话或按需使用 [本地选材工具](docs/footage.md#本地选材工具)。有明确剪点时可跳过选材。
 - 分清文本位置、分段内秒数和原片时间。转写、检索和音量分析产物留在本地工作区，不纳入渲染输入。
 
 ## 语音识别偏好

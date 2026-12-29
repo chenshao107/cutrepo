@@ -350,6 +350,7 @@ class Project:
     def set_timeline(self, edit):
         if (edit.fps, edit.frames) != (self.timeline.fps, self.timeline.frames):
             raise ValueError('时间基准不匹配')
+        edit.shots = self.timeline.shots
         self.timeline = edit
         self._data['timeline'] = edit.document()
         self._index()

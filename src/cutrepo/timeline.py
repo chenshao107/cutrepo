@@ -9,10 +9,14 @@ from . import scene
 
 
 class Timeline:
-    def __init__(self, fps, frames, segments=None, ids=None):
+    def __init__(self, fps, frames, segments=None, ids=None, shots=None):
         if (type(fps) not in (int, float) or not math.isfinite(fps) or fps <= 0
                 or type(frames) is not int or frames <= 0):
             raise ValueError("时间线需要正帧率和有效帧数")
+        self.shots = shots or []
+        if segments is None and self.shots:
+            segments = [[s['offset'], s['end']] for s in self.shots]
+            ids = [s['id'] for s in self.shots]
         if segments is None:
             segments = [[0, frames]]
         if not isinstance(segments, list) or not segments:
@@ -37,15 +41,15 @@ class Timeline:
         self.ids = ids.copy()
 
     @classmethod
-    def from_data(cls, data):
+    def from_data(cls, data, shots=None):
         if "clips" in data:
             clips = data["clips"]
             return cls(data["fps"], data["frames"],
-                       [[c["in"], c["out"]] for c in clips], [c["id"] for c in clips])
-        return cls(**data)
+                       [[c["in"], c["out"]] for c in clips], [c["id"] for c in clips], shots=shots)
+        return cls(**dict(data, shots=shots or data.get("shots")))
 
     @classmethod
-    def for_clip(cls, clip, path=None, *, state=None):
+    def for_clip(cls, clip, path=None, *, state=None, shots=None):
         fps = float(clip.fps)
         frames = math.floor(clip.duration * fps + 1e-7)
         if path is not None:
@@ -53,18 +57,47 @@ class Timeline:
         else:
             data = (scene.Store().read()[0] if state is None else state)["timeline"]
         if data is None:
-            return cls(fps, frames)
+            return cls(fps, frames, shots=shots)
         if (data.get("fps"), data.get("frames")) != (fps, frames):
             raise ValueError("build() 输出的帧率或长度已改变，请核对工程切点")
-        return cls.from_data(data)
+        result = cls.from_data(data, shots)
+        if 'basis' in data and result.basis() != data['basis']:
+            raise ValueError('镜头顺序或取材范围已变化，请核对已保存切点')
+        return result
+
+    def basis(self):
+        return [[s['id'], s['first'], s['end']] for s in self.shots]
+
+    def origin(self, frame):
+        """Output frame -> original recording on the project fps grid, if known."""
+        if type(frame) is not int or not 0 <= frame < self.length:
+            raise ValueError('成片帧超出范围')
+        i = bisect_right(self.offsets, frame) - 1
+        src = self.segments[i][0] + frame - self.offsets[i]
+        for s in self.shots:
+            if s['offset'] <= src < s['end']:
+                f = s['first'] + src - s['offset']
+                return dict(clip=self.ids[i], shot=s['id'], path=s['path'], frame=f, time=f/self.fps)
+
+    def occurrences(self, path, frame):
+        """All output frames showing this frame of the named source."""
+        import os
+        for offset, (a, b) in zip(self.offsets, self.segments):
+            for s in self.shots:
+                f = frame - s['first'] + s['offset']
+                if (s['path'] == os.fspath(path) and s['offset'] <= f < s['end']
+                        and a <= f < b):
+                    yield offset + f - a
 
     def data(self):
-        return dict(fps=self.fps, frames=self.frames, segments=self.segments, ids=self.ids)
+        return dict(fps=self.fps, frames=self.frames, segments=self.segments, ids=self.ids, shots=self.shots)
 
     def document(self):
-        if self.segments == [[0, self.frames]] and self.ids == ["clip_0"]:
+        default = Timeline(self.fps, self.frames, shots=self.shots)
+        if self.segments == default.segments and self.ids == default.ids:
             return None
         return dict(fps=self.fps, frames=self.frames,
+                    **(dict(basis=self.basis()) if self.shots else {}),
                     clips=[{"id": k, "in": a, "out": b}
                            for k, (a, b) in zip(self.ids, self.segments)])
 
@@ -76,7 +109,8 @@ class Timeline:
             return "clip_" + uuid.uuid4().hex
 
         if op == "reset":
-            return Timeline(self.fps, self.frames), "clip_0"
+            original = Timeline(self.fps, self.frames, shots=self.shots)
+            return original, original.ids[0]
         if op in ("split", "remove", "keep"):
             if op == "split":
                 end = start
@@ -109,7 +143,7 @@ class Timeline:
                 rows.pop(focus)
             else:
                 raise ValueError("不支持的片段操作")
-        edit = Timeline(self.fps, self.frames, [p for _, p in rows], [k for k, _ in rows])
+        edit = Timeline(self.fps, self.frames, [p for _, p in rows], [k for k, _ in rows], shots=self.shots)
         return edit, edit.ids[min(focus, len(rows)-1)]
 
     def source_time(self, t):

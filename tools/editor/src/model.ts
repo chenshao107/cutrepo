@@ -6,6 +6,7 @@ export interface Timeline {
   frames: number;
   ids: string[];
   segments: Span[];
+  shots?: { id: string; path: string; offset: number; end: number; first: number }[];
 }
 
 export interface Playhead {

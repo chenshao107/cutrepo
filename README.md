@@ -734,3 +734,19 @@ npm test
 ```
 
 `npm run typecheck` 可单独执行严格类型检查。`npm run build` 先检查再打包，完成后刷新网页即可。生成的 `src/cutrepo/web/editor.js` 和 `src/cutrepo/web/home.html` 随 Python 包分发，与源码一同提交。`npm test` 在内存中重新打包并与工作区的两个生成文件逐字节比对，能发现遗漏的构建步骤。
+
+### 从成片回查原片
+
+一倍速拼接可以直接给取材区间命名。镜头按需读原件，不预切小文件。不同分辨率可在 compose 指定统一的 size，先按需给每个 shot 指定 crop。
+
+```python
+from cutrepo import Sequence, shot
+
+def build():
+    return Sequence([
+        shot("intro", "live-a.mp4", 120, 126),
+        shot("sales", "live-b.mp4", 30, 40),
+    ]).compose(fps=30)
+```
+
+网页主轨悬停查看文件和时间。用 `p.timeline.origin(成片帧)` 查询原片、镜头和当前实例，用 `list(p.timeline.occurrences("live-b.mp4", 960))` 反查全部使用位置。帧号均按工程帧率计算，路径以工程为基准。反馈和播放头自动带上已知的 origin。直接返回 MediaSource.clip 也能回查。自由合成、时间变换或画布重新采样后无法确认映射时返回 None。已保存切点后，变更命名镜头的顺序或取材范围需迁移切点。

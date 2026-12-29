@@ -279,6 +279,8 @@ class Handler(BaseHTTPRequestHandler):
                     record['build_time'] = edit.source_time(min(t, (edit.length-1)/edit.fps))
                     frame = min(edit.length-1, int(t*edit.fps+1e-7))
                     record['clip'] = edit.ids[bisect_right(edit.offsets, frame)-1]
+                    if origin := edit.origin(frame):
+                        record['origin'] = origin
                     selected = data.get('object')
                     if selected is not None:
                         if selected not in project.objects:

@@ -6,6 +6,7 @@ import sys
 
 from . import layers, ui
 from .project import Project
+from .sequence import provenance
 from .scene import Store
 from .settings import Canvas, Settings
 from .timeline import Timeline
@@ -31,9 +32,10 @@ def build():
         defaults = Settings(declared, getattr(main, 'PREVIEW_HEIGHT', 540),
                             getattr(main, 'EXPORT_PRESET', 'delivery'), getattr(main, 'EXPORT_CRF', 18))
         effective = defaults.updated(patch)
+        shots = provenance(source) if getattr(source, "fps", None) == effective.canvas.fps else []
         if explicit or effective.canvas != declared:
             source = effective.canvas.fit(source)
-        edit = Timeline.for_clip(source, state=state[0])
+        edit = Timeline.for_clip(source, state=state[0], shots=shots)
         canvas = list(map(int, source.size))
         stack = layers.Stack(ui.layers, edit, canvas, store.root)
         meta = dict(layers=stack.meta, audio=[s.prepare(edit) for s in ui.sounds],

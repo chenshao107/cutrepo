@@ -29,6 +29,38 @@ class MediaTest(unittest.TestCase):
                         '-c:v', 'libx264', '-c:a', 'aac', str(self.path)], check=True)
         self.source = MediaSource(self.path)
 
+    def test_sequence_trace_and_render(self):
+        from cutrepo import Sequence, shot
+        from cutrepo.sequence import provenance
+        story = Sequence([shot("cold", self.source, .1, .6, audio=False),
+                          shot("sales", self.source, 1, 1.5)])
+        with story.compose(fps=10) as video, self.source.clip(fps=10) as ref:
+            for f in (0, 4, 5, 9, 3):
+                np.testing.assert_array_equal(video.get_frame(f/10),
+                                              ref.get_frame((f+(1 if f < 5 else 5))/10))
+            sound = video.audio.get_frame(np.arange(0, 1, .001))
+            self.assertEqual(abs(sound[:500]).max(), 0)
+            self.assertGreater(abs(sound[510:]).max(), .03)
+            self.assertEqual(provenance(video.time_transform(lambda t: t)), [])
+        (self.root/'main.py').write_text("""
+from cutrepo import Sequence, shot
+def build():
+    return Sequence([shot('cold', 'original.mp4', .1, .6),
+                     shot('sales', 'original.mp4', 1, 1.5)]).compose(fps=10)
+""")
+        p = Project.open(self.root)
+        self.assertEqual(p.timeline.ids, ['cold', 'sales'])
+        self.assertIsNone(p.timeline.document())
+        copy = p.duplicate('sales')
+        p.edit('move', id=copy.id, index=0)
+        p.save()
+        q = Project.open(self.root)
+        self.assertEqual(q.timeline.origin(2), dict(clip=copy.id, shot='sales',
+                         frame=12, path='original.mp4', time=1.2))
+        self.assertEqual(list(q.timeline.occurrences('original.mp4', 12)), [2, 12])
+        q.edit('reset')
+        self.assertEqual(q.timeline.ids, ['cold', 'sales'])
+
     def test_repeated_seek_and_audio(self):
         raw = self.path.read_bytes()
         with documents.track_inputs() as inputs:

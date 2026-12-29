@@ -32,7 +32,8 @@ export function setupTimeline({
   const equal = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
   const dirty = () => source && (!equal(cuts, source.segments) || !equal(ids, source.ids));
   const frames = (list: Span[]) => list.reduce((n, [a, b]) => n + b - a, 0);
-  const original = () => [[0, source.frames]];
+  const original = () =>
+    source.shots?.length ? source.shots.map((s) => [s.offset, s.end]) : [[0, source.frames]];
 
   // Splitting alone leaves the existing preview valid for further cuts.
   function coalesce(list: Span[]) {
@@ -106,7 +107,13 @@ export function setupTimeline({
       item.style.flexGrow = String(b - a);
       item.textContent =
         String(i + 1).padStart(2, "0") + " · " + ((b - a) / source.fps).toFixed(2) + "s";
-      item.title = ids[i] + " · 源帧 [" + a + ", " + b + ")";
+      const refs = (source.shots ?? []).flatMap((s) => {
+        const l = Math.max(a, s.offset), r = Math.min(b, s.end);
+        if (l >= r) return [];
+        const seconds = (f: number) => ((f - s.offset + s.first) / source.fps).toFixed(3);
+        return [s.path + " · " + seconds(l) + "–" + seconds(r) + " s"];
+      });
+      item.title = [ids[i] + " · 工程帧 [" + a + ", " + b + ")", ...refs].join("\n");
       item.onclick = () => {
         focus(i);
         if (aligned()) {

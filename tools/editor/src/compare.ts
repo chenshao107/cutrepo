@@ -2,6 +2,7 @@ import { $, errorMessage } from "./dom";
 
 interface Side {
   image?: string;
+  video?: string;
   error?: string;
   frame?: number;
   fps?: number;
@@ -57,7 +58,7 @@ function renderChanges(rows: Change[] | null) {
 export function setupComparison(
   pick: HTMLSelectElement,
   hasDraft: () => boolean,
-  compare: (time: number, other: string) => Promise<Comparison>,
+  compare: (time: number, other: string, seconds: number) => Promise<Comparison>,
 ) {
   const dialog = $("comparison", "dialog");
   const video = $("video", "video");
@@ -71,7 +72,36 @@ export function setupComparison(
   const flip = $("comparison-flip", "button");
   const left = $("comparison-left", "img");
   const right = $("comparison-right", "img");
+  const length = $("comparison-length", "select");
+  const movies = [$("movie-a", "video"), $("movie-b", "video")];
+  const playback = $("comparison-play", "button");
+  const listen = $("comparison-listen", "button");
   let pending = false;
+  let hearB = false;
+  function audio() {
+    movies[0].muted = hearB;
+    movies[1].muted = !hearB;
+    listen.textContent = hearB ? "试听 B · 切到 A" : "试听 A · 切到 B";
+  }
+  listen.onclick = () => { hearB = !hearB; audio(); };
+  function pause() {
+    for (const v of movies) v.pause();
+    playback.textContent = "同步播放";
+  }
+  for (const v of movies) v.onended = pause;
+  movies[0].ontimeupdate = () => {
+    const [a, b] = movies;
+    if (!a.paused && !b.paused && Math.abs(b.currentTime - a.currentTime) > .09) b.currentTime = a.currentTime;
+  };
+  playback.onclick = async () => {
+    if (movies.some(v => !v.paused)) return pause();
+    if (movies.some(v => v.ended)) for (const v of movies) v.currentTime = 0;
+    try {
+      await Promise.all(movies.filter(v => !v.hidden).map(v => v.play()));
+      playback.textContent = "暂停";
+    } catch { pause(); message.textContent = "请检查浏览器是否支持预览编码"; }
+  };
+  dialog.onclose = () => clear();
 
   function layout() {
     stage.dataset.mode = mode.value;
@@ -85,6 +115,9 @@ export function setupComparison(
   $("comparison-close").onclick = () => dialog.close();
 
   function clear() {
+    pause();
+    for (const v of movies) { v.hidden = true; v.removeAttribute("src"); v.load(); }
+    playback.hidden = listen.hidden = true;
     stage.hidden = true;
     $("comparison-modes").hidden = true;
     $("comparison-changes").replaceChildren();
@@ -92,6 +125,7 @@ export function setupComparison(
     for (const image of [left, right]) image.removeAttribute("src");
   }
   other.onchange = time.oninput = clear;
+  length.onchange = () => { clear(); run.textContent = length.value === "0" ? "重新取帧" : "生成对比片段"; };
 
   async function render() {
     if (pending || !time.reportValidity()) return;
@@ -100,19 +134,26 @@ export function setupComparison(
       message.textContent = "当前有未保存的调整，请先应用或撤销。";
       return;
     }
-    pending = run.disabled = time.disabled = other.disabled = true;
-    message.textContent = "正在读取两个版本并渲染指定帧…";
+    pending = length.disabled = run.disabled = time.disabled = other.disabled = true;
+    message.textContent = "正在分别渲染两个版本…";
     try {
-      const result = await compare(time.valueAsNumber, other.value);
+      const result = await compare(time.valueAsNumber, other.value, Number(length.value));
       if (!dialog.open) return;
       for (const [side, data, image] of [["A", result.left, left], ["B", result.right, right]] as const) {
+        const v = movies[side === "A" ? 0 : 1];
+        v.hidden = !data.video;
+        if (data.video) v.src = data.video;
         image.hidden = !data.image;
         if (data.image) image.src = data.image;
         $("comparison-" + side).textContent = side + " · " +
           (data.error ?? ("第 " + data.frame + " 帧 · " + data.fps + " fps"));
       }
       stage.hidden = false;
-      $("comparison-modes").hidden = !(result.left.image && result.right.image);
+      playback.hidden = !result.left.video && !result.right.video;
+      listen.hidden = !result.left.video || !result.right.video;
+      hearB = !result.left.video;
+      audio();
+      $("comparison-modes").hidden = !(result.left.image && result.right.image || result.left.video && result.right.video);
       if ($("comparison-modes").hidden) mode.value = "pair";
       stage.classList.remove("show-b");
       layout();
@@ -121,7 +162,7 @@ export function setupComparison(
     } catch (err) {
       message.textContent = errorMessage(err);
     } finally {
-      pending = run.disabled = time.disabled = other.disabled = false;
+      pending = length.disabled = run.disabled = time.disabled = other.disabled = false;
     }
   }
 
@@ -129,6 +170,7 @@ export function setupComparison(
   $("checkpoint-compare").onclick = () => {
     if (pending || !pick.value) return;
     video.pause();
+    length.value = "0"; run.textContent = "重新取帧";
     $("comparison-version").textContent = pick.selectedOptions[0].textContent;
     other.replaceChildren(new Option("当前磁盘版本", ""), ...Array.from(pick.options)
       .filter((o) => o.value !== pick.value).map((o) => new Option(o.text, o.value)));

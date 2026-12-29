@@ -682,6 +682,10 @@
     </div>
     <div class="row">
       <label>成片秒数 <input id="comparison-time" type="number" step="any" min="0" required></label>
+      <select id="comparison-length" aria-label="对比时长">
+        <option value="0">单帧</option><option value="2">2 秒</option><option value="5">5 秒</option><option value="10">10 秒</option>
+      </select>
+      <button id="comparison-play" hidden>同步播放</button><button id="comparison-listen" hidden>试听 A</button>
       <button id="comparison-render">重新取帧</button>
       <div id="comparison-modes" class="row right" hidden>
         <select id="comparison-mode" aria-label="对比模式">
@@ -695,6 +699,8 @@
     <p id="comparison-message" class="muted" role="status"></p>
     <div id="comparison-stage" hidden>
       <span id="comparison-A"></span><span id="comparison-B"></span>
+      <video id="movie-a" hidden playsinline></video>
+      <video id="movie-b" hidden playsinline></video>
       <img id="comparison-left" alt="历史画面 A"><img id="comparison-right" alt="对比画面 B">
     </div>
     <h3>对象变化</h3>

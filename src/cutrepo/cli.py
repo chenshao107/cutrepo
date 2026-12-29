@@ -155,6 +155,7 @@ def main():
             action.add_argument('--note', dest='notes', action='append', help='关联反馈 ID，默认全部待处理反馈')
         if name == 'compare':
             action.add_argument('--time', type=float, required=True, help='成片时间，单位为秒')
+            action.add_argument('--seconds', type=float, default=0, help='带声对比片长，最多 10 秒，默认单帧')
             action.add_argument('--other', help='另一版本 ID，默认与当前磁盘内容对比')
             action.add_argument('--output', type=Path, required=True, help='存放 A/B 帧的新目录')
         if name in ('diff', 'restore', 'compare'):
@@ -175,13 +176,13 @@ def main():
             if args.action == 'compare':
                 from .comparison import compare
                 import base64
-                result = compare(args.project, id=args.id, time=args.time, other=args.other)
+                result = compare(args.project, id=args.id, time=args.time, other=args.other, seconds=args.seconds)
                 dest = args.output.expanduser()
                 dest.mkdir(parents=True, exist_ok=False)
                 for side in ('left', 'right'):
-                    image = result[side].pop('image', None)
+                    image = result[side].pop('video' if args.seconds else 'image', None)
                     if image:
-                        path = dest/(side+'.png')
+                        path = dest/(side+('.mp4' if args.seconds else '.png'))
                         path.write_bytes(base64.b64decode(image.split(',', 1)[1]))
                         result[side]['file'] = str(path)
                 print(json.dumps(result, ensure_ascii=False, indent=2))

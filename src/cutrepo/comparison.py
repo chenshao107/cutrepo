@@ -34,7 +34,7 @@ def _media(root):
                     yield rel
 
 
-def _worktree(root, files, shared, second):
+def _worktree(root, files, shared, second, seconds):
     # Materialize only managed blobs, without checking out unrelated files, running
     # Git filters or registering a worktree that might survive an interrupted job.
     if 'main.py' not in files:
@@ -59,7 +59,7 @@ def _worktree(root, files, shared, second):
                 dest.write_bytes(path.read_bytes())
         result = cwd / '.comparison.json'
         with subprocess.Popen([sys.executable, '-B', '-m', 'cutrepo.comparison', str(root),
-                               str(second)], cwd=cwd, stdin=subprocess.DEVNULL,
+                               str(second), str(seconds)], cwd=cwd, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               start_new_session=True) as child:
             try:
@@ -98,7 +98,7 @@ def _describe(project):
     return dict(objects=objects, settings=project.settings.values())
 
 
-def _render(second):
+def _render(second, seconds):
     from .runtime import build
     from .render import preview_image
     project, source, stack = build()
@@ -111,6 +111,22 @@ def _render(second):
             result['error'] = '该版本在此时间已结束'
         else:
             clip = stack.apply(edit.apply(source), project=project)
+            if seconds:
+                from . import audio
+                if project.audio:
+                    clip = audio.Mixer(project, audio.decoder()).apply(clip)
+                first = frame / edit.fps
+                end = min(clip.duration, first + max(1, round(seconds * edit.fps))/edit.fps)
+                sample = clip.subclipped(first, end)
+                scale = min(1, 720 / sample.w, 480 / sample.h)
+                if scale < 1:
+                    sample = sample.resized(tuple(max(1, round(n*scale)) for n in sample.size))
+                dest = Path('.comparison.mp4')
+                sample.write_videofile(str(dest), codec='libx264', threads=2, preset='veryfast',
+                    audio_codec='libmp3lame', temp_audiofile='.comparison.mp3', logger=None,
+                    ffmpeg_params=['-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-pix_fmt','yuv420p','-crf','24'])
+                result['video'] = 'data:video/mp4;base64,' + base64.b64encode(dest.read_bytes()).decode()
+                return result
             image = preview_image(clip, frame/edit.fps)
             image.thumbnail((1600, 900))
             with BytesIO() as stream:
@@ -147,7 +163,9 @@ def changes(left, right):
     return rows
 
 
-def compare(root, *, id, time, other=None, against=None):
+def compare(root, *, id, time, other=None, against=None, seconds=0):
+    if type(seconds) not in (int, float) or not 0 <= seconds <= 10:
+        raise ValueError('对比片长应为 0 至 10 秒')
     if type(time) not in (int, float) or not 0 <= time < 1e9:
         raise ValueError('请指定有效的成片秒数')
     cp = Checkpoints(root)
@@ -161,7 +179,7 @@ def compare(root, *, id, time, other=None, against=None):
                 raise Conflict('工程已改变，请更新版本')
         shared = list(_media(cp.root))
         with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(_worktree, cp.root, files, shared, time) for files in (a, b)]
+            jobs = [pool.submit(_worktree, cp.root, files, shared, time, seconds) for files in (a, b)]
             left, right = [job.result() for job in jobs]
         rows = changes(left, right) if 'objects' in left and 'objects' in right else None
         for item in (left, right):
@@ -176,7 +194,7 @@ if __name__ == '__main__':
     from . import documents
     documents.shared_root = Path(sys.argv[1])
     try:
-        result = _render(float(sys.argv[2]))
+        result = _render(float(sys.argv[2]), float(sys.argv[3]))
     except Exception as exc:
         result = dict(error=f'{type(exc).__name__} · 请检查此版本的素材、脚本和依赖')
     Path('.comparison.json').write_text(json.dumps(result, ensure_ascii=False, allow_nan=False))

@@ -26,8 +26,8 @@ export function setupCheckpoints(hasDraft: () => boolean) {
     return response.json();
   }
 
-  setupComparison(pick, hasDraft, (time, other) => request<Comparison>("compare", {
-    id: pick.value, time, ...(other ? { other } : {}),
+  setupComparison(pick, hasDraft, (time, other, seconds) => request<Comparison>("compare", {
+    id: pick.value, time, seconds, ...(other ? { other } : {}),
   }));
 
   async function run(task: () => Promise<void>) {

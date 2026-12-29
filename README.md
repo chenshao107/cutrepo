@@ -216,6 +216,74 @@ export SILICONFLOW_KEY
 
 模型 ID 和上传限制见[语音转文本接口](https://docs.siliconflow.cn/docs/api/audio-transcriptions-post)，使用前核对[价格](https://www.siliconflow.cn/pricing)。密钥不要写进偏好文件。
 
+## 本地选材工具
+
+可以直接通读转写、用 `rg` 找原话，或从下面任选工具。它们在仓库根目录运行，彼此独立，结果以 TSV 写到标准输出。不会启动编辑器、执行 ASR、下载模型或写入工程。选题和回查经验见 [选材 Skill](.agents/skills/cutrepo-select-footage/SKILL.md)。
+
+| 想找什么 | 入口 | 所需环境 |
+| --- | --- | --- |
+| 整场聊到了什么 | `keywords` 按输入顺序提取有区分度的短语 | Python 标准库 |
+| 哪段话最像某种情景 | `search` 对每个问题分别列出相似片段 | 本地 BGE 模型及可选依赖 |
+| 哪里突然变响 | `levels` 在原片时间轴上分段统计音量 | NumPy 和 FFmpeg，工程环境已包含可用的 FFmpeg 后备程序 |
+
+### 从文字开始
+
+以下示例假定已有分段文本。也可以传单个长文件或用 `-` 读取管道。工具不要求更改 ASR 的输出格式。处理 JSON、字幕等结构化数据时，按需提取正文并保留原有时间或 ID。
+
+```bash
+python3 -m tools.scout keywords workspace/asr/*.txt --chars 0
+python3 -m tools.scout keywords workspace/全文.txt --chars 500 -n 5
+```
+
+关键词按段内词频和跨段稀有程度选取，中文使用连续 2 到 5 字，可能出现半截词。默认每 600 字一段，`--chars 0` 让每个文件独立成段。输出的 `start_char` 和 `end_char` 是 UTF-8 文本经 Python 读取后的字符下标，左闭右开。用 `Path(file).read_text(encoding="utf-8")[start_char:end_char]` 回看，不能直接换算秒数。
+
+索引很长时可只读行号和关键词，再凭行号查原文件。下面适用于常规文件名，每次重建后使用新行号。
+
+```bash
+python3 -m tools.scout keywords workspace/asr/*.txt --chars 0 > workspace/index.tsv
+awk -F '\t' 'NR > 1 {print NR "\t" $4}' workspace/index.tsv
+sed -n '42p' workspace/index.tsv
+```
+
+### 可选的本地语义检索
+
+需要时在单独环境中安装 [检索依赖](tools/requirements-scout.txt)。把本地 `Xenova/bge-small-zh-v1.5` 的 `tokenizer.json` 和 `onnx/model_quantized.onnx` 放在同一个目录下，保留文件名。工具只读本机模型文件。
+
+```bash
+python3 -m venv workspace/.search
+workspace/.search/bin/python -m pip install -r tools/requirements-scout.txt
+workspace/.search/bin/python -m tools.scout search workspace/asr/*.txt \
+  --model workspace/models/bge --chars 0 -n 4 \
+  -q '朋友互相拆台' -q '观众提出意外条件'
+```
+
+一次传入多个问题只编码一遍正文。每段按 100 字小窗、60 字步长取最高余弦相似度，每个问题最多返回 `-n` 段。按字符分段时向后多读 40 字减少断句。输出定位到命中的小窗，摘录会折叠空白。即使语料无关也可能排在第一，仍需核对上下文。
+
+### 只看音频
+
+```bash
+python -m tools.scout levels workspace/录播.mp4 --window 120
+python -m tools.scout levels workspace/录播.mp4 --start 240 --end 300 --window 5
+```
+
+按第一条音轨的单声道信号，每 0.25 秒计算 RMS。每个窗口给出起止秒数、电平第 95 百分位（dBFS）、它与中位数的差（dB），以及最响小块的起始秒。末尾不足一窗也保留。时间相对输入文件起点，分段文件应另加它在原录播中的实际偏移。
+
+### 直接用 Python 组合
+
+可把已有程序的任意键映射到原文。下面用片段 ID 举例，时间信息可以继续留在已有工程中。
+
+```python
+from tools.scout.keywords import keywords
+from tools.scout.search import local_bge, search
+
+texts = {"a": "她说自己什么都会", "b": "上辈子可能会弹吉他"}
+tags = keywords(texts)
+encode_queries, encode = local_bge("workspace/models/bge")
+hits = search(texts, ["回答出人意料"], encode, encode_queries=encode_queries)
+```
+
+也可以传入自己的批量向量函数 `encode(list_of_strings)`，每条文本对应一行向量。每个问题返回按相似度排序的 `(原键, 分数, 段内字符起点, 原文摘录)`。取音量数据用 `from tools.scout.levels import levels` 后调用 `levels(path, window=5)`。
+
 ## 离线采集画面文字
 
 用 [tools/ocr.py](tools/ocr.py) 在本地按时间采样，用 RapidOCR 识别画面里的弹幕、字幕、比分或菜单。只写一个可搜索的 UTF-8 TSV 文件。视频帧在内存中处理，剪辑、预览和导出都不依赖 OCR。Linux 下可以在仓库根目录单独安装一次。

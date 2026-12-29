@@ -1,0 +1,3 @@
+interface:
+  display_name: "CutRepo 选材"
+  short_description: "从长录播、访谈和转写中筛选值得回看或精剪的片段，核对上下文与原片位置"

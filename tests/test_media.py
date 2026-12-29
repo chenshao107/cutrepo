@@ -50,6 +50,8 @@ def build():
 """)
         p = Project.open(self.root)
         self.assertEqual(p.timeline.ids, ['cold', 'sales'])
+        with self.assertRaises(ValueError):
+            p.edit('trim', id='sales', start=3, end=9)
         self.assertIsNone(p.timeline.document())
         copy = p.duplicate('sales')
         p.edit('move', id=copy.id, index=0)
@@ -60,6 +62,48 @@ def build():
         self.assertEqual(list(q.timeline.occurrences('original.mp4', 12)), [2, 12])
         q.edit('reset')
         self.assertEqual(q.timeline.ids, ['cold', 'sales'])
+
+    def test_export_bound_group_only_on_original_occurrence(self):
+        # Blue intro from a second file. The hook and the original both show
+        # the recording, but only the original gets the red square and the tone.
+        run = [FFMPEG_BINARY, '-v', 'error']
+        subprocess.run([*run, '-f', 'lavfi', '-i', 'color=blue:size=96x64:rate=10:duration=1',
+                        '-c:v', 'libx264', str(self.root/'blue.mp4')], check=True)
+        (self.root/'main.py').write_text("""
+from PIL import Image
+from cutrepo import Sequence, shot, clip, ui
+
+with ui.group_object('sales_fx', 'Lens'):
+    ui.layer('marker', 'Marker', Image.new('RGB', (24, 24), 'red'),
+             anchor=clip('sales'), start=.1, end=.9)
+    ui.audio('tone', 'Tone', 'original.mp4', in_point=1.1,
+             anchor=clip('sales'), start=.1, end=.9)
+
+def build():
+    return Sequence([shot('intro', 'blue.mp4', 0, 1),
+                     shot('sales', 'original.mp4', 0, 1, audio=False)]).compose(fps=10)
+""")
+        p = Project.open(self.root)
+        hook = p.duplicate('sales')
+        p.edit('move', id=hook.id, index=0)
+        p.edit('split', start=25)
+        p.save()
+        export = self.root/'delivery.mp4'
+        subprocess.run([sys.executable, '-m', 'cutrepo', 'render', export],
+                       cwd=self.root, check=True, capture_output=True)
+        raw = subprocess.check_output([*run, '-i', export, '-pix_fmt', 'rgb24',
+                                       '-f', 'rawvideo', '-'])
+        frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 64, 96, 3)
+        self.assertEqual(len(frames), 30)
+        self.assertGreater(frames[15,32,48,2], 200)
+        self.assertLess(frames[5,32,48,0], 200)
+        self.assertGreater(frames[24:27,32,48,0].min(), 225)
+        raw = subprocess.check_output([*run, '-i', export, '-ac', '1', '-ar', '16000',
+                                       '-f', 'f32le', '-'])
+        sound = np.abs(np.frombuffer(raw, dtype='<f4'))
+        self.assertLess(sound[:32000].max(), .001)
+        self.assertGreater(sound[36000:38000].max(), .03)
+        self.assertGreater(sound[42000:44000].max(), .03)
 
     def test_repeated_seek_and_audio(self):
         raw = self.path.read_bytes()

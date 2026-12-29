@@ -3,8 +3,9 @@ from bisect import bisect_right
 import json
 import math
 import uuid
-from . import scene
 from dataclasses import dataclass
+
+from . import scene
 
 
 @dataclass(frozen=True)
@@ -25,9 +26,6 @@ def anchor_data(anchor):
     if anchor in ('source', 'output'):
         return dict(anchor=anchor)
     raise ValueError('时间依据应为 source、output 或 clip(id)')
-
-
-
 
 
 class Timeline:
@@ -83,6 +81,9 @@ class Timeline:
 
     @classmethod
     def for_clip(cls, clip, path=None, *, state=None, shots=None):
+        if shots is None:
+            from .sequence import provenance
+            shots = provenance(clip)
         fps = float(clip.fps)
         frames = math.floor(clip.duration * fps + 1e-7)
         if path is not None:
@@ -123,7 +124,8 @@ class Timeline:
                     yield offset + f - a
 
     def data(self):
-        return dict(fps=self.fps, frames=self.frames, segments=self.segments, ids=self.ids, shots=self.shots, bindings=self.bindings)
+        return dict(fps=self.fps, frames=self.frames, segments=self.segments,
+                    ids=self.ids, shots=self.shots, bindings=self.bindings)
 
     def document(self):
         default = Timeline(self.fps, self.frames, shots=self.shots)
@@ -172,6 +174,12 @@ class Timeline:
                 rows.insert(index, rows.pop(focus))
                 focus = index
             elif op == "trim":
+                a, b = self.segments[focus]
+                for s in self.shots:
+                    if s['offset'] <= a < b <= s['end']:
+                        if not s['offset'] <= start < end <= s['end']:
+                            raise ValueError('修剪不能跨入其他镜头')
+                        break
                 rows[focus] = (id, [start, end])
             elif op == "duplicate":
                 focus += 1

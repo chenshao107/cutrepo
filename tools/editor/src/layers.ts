@@ -1450,7 +1450,7 @@ export function setupLayers({
     }
     video.pause();
     const anchor = $("png-anchor", "select").value;
-    const start = nativeFrame({ anchor }, now());
+    const start = anchor === "clip" ? Math.min(now(), total - 1) : nativeFrame({ anchor }, now());
     const reader = new FileReader();
     reader.onload = () =>
       changeCatalog({

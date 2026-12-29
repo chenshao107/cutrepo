@@ -406,6 +406,32 @@ def check(root, browser, url):
     page.wait_for_function('old => video.src !== old && video.readyState >= 2', arg=old_src)
     assert power.input_value() == '40'
     print('PASS deferred controls, previous playback and manual refresh')
+    page.select_option('#preview-mode', 'auto')
+    page.click('#reset')
+    page.select_option('#png-anchor', 'clip')
+    page.set_input_files('#png-file', root/'assets/score.png')
+    page.wait_for_selector('.sticker[data-layer^="png_"]:visible')
+    scene = root/'scene.json'
+    assert json.loads(scene.read_text())['images'][0]['clipId'] == 'clip_0'
+    page.click('#duplicate-attached')
+    page.wait_for_selector('#segments button:nth-child(2)')
+    page.click('#undo-cut')
+    assert not json.loads(scene.read_text())['copies']
+    page.click('#duplicate')
+    page.click('#duplicate-attached')
+    page.wait_for_selector('#segments button:nth-child(3)')
+    page.click('#undo-cut')
+    page.click('#undo-cut')
+    page.click('#duplicate-attached')
+    page.click('#save-cut')
+    page.wait_for_function('video.readyState >= 2 && Math.abs(video.duration - 18) < .05')
+    scene_data = json.loads(scene.read_text())
+    copy, = scene_data['copies'].values()
+    assert copy['clipId'] == scene_data['timeline']['clips'][1]['id']
+    page.locator('#segments button').nth(1).click()
+    page.wait_for_selector('.sticker[data-layer^="layer_"]:visible')
+    assert page.locator('.sticker[data-layer^="png_"]').is_hidden()
+    print('PASS clip-only sticker, draft undo and independent copy')
 
 
 

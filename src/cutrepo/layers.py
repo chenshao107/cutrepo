@@ -279,9 +279,13 @@ def sample(motion, params, count, fps):
 def import_png(raw, name, anchor, start, meta, directory):
     from .timeline import Timeline
     edit = Timeline(**meta["timeline"])
-    if anchor not in ("source", "output") or not isinstance(name, str):
+    clock = anchor_data(anchor)
+    if not isinstance(name, str):
         raise ValueError("无效图片属性")
-    limit = edit.frames if anchor == "source" else edit.length
+    limit = edit.length if anchor == "output" else edit.frames
+    if clock['anchor'] == 'clip':
+        limit = max((b - row[clock['clipId']] for row, (_, b) in zip(edit.bindings, edit.segments)
+                     if clock['clipId'] in row), default=0)
     if type(start) is not int or not 0 <= start < limit:
         raise ValueError("入帧超出范围")
     # Decode and re-encode; never use the supplied filename as a path.
@@ -297,7 +301,7 @@ def import_png(raw, name, anchor, start, meta, directory):
                              end=min(limit, start+max(1, round(3*edit.fps)))))
     directory.mkdir(exist_ok=True)
     rgba.save(directory / (key + ".png"))
-    return dict(id=key, name=name.strip()[:64] or "贴图", anchor=anchor, imported=True,
+    return dict(id=key, name=name.strip()[:64] or "贴图", **clock, imported=True,
                 width=rgba.width, height=rgba.height, defaults=defaults)
 
 
@@ -331,7 +335,7 @@ class Stack:
                 continue
             v = project.values[info["id"]]
             if info.get("imported"):
-                layer = Layer(info["id"], info["name"], None, anchor=info["anchor"])
+                layer = Layer(info["id"], info["name"], None)
                 with Image.open(project.store.stickers / (info["prototype"] + ".png")) as image:
                     layer.image = image.convert("RGBA")
             else:

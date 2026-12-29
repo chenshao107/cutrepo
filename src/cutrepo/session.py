@@ -260,7 +260,16 @@ class Session:
                     key = project.duplicate(key).id
             else:
                 image = base64.b64decode(data['image'], validate=True)
-                key = project.add_image(image, data['name'], data['anchor'], data['start']).id
+                anchor, start = data['anchor'], data['start']
+                if anchor == 'clip':
+                    from bisect import bisect_right
+                    edit = project.timeline
+                    if type(start) is not int or not 0 <= start < edit.length:
+                        raise ValueError('无效播放头')
+                    i = bisect_right(edit.offsets, start) - 1
+                    anchor = timeline.clip(edit.ids[i])
+                    start += edit.segments[i][0] - edit.offsets[i] - edit.bindings[i][anchor.id]
+                key = project.add_image(image, data['name'], anchor, start).id
             result['selected'] = key
         elif path == '/layers':
             if not data['values']:
@@ -271,10 +280,22 @@ class Session:
             for key, value in ui.validate_all(status['meta']['controls'], data['values']).items():
                 project.set_parameter(key, value)
         elif path in ('/timeline', '/sequence'):
+            existing = {k for row in project.timeline.bindings for k in row}
             project.set_timeline(timeline.Timeline(**data['timeline']))
+            pending = data.get('attachments', {})
+            if pending.keys() & existing:
+                raise ValueError('不能将副本绑定到已有片段')
             if path == '/sequence':
-                focus = project.edit(**data['command'])
-                return dict(timeline=project.timeline.data(), selected=focus.id)
+                command = data['command']
+                tracks = {}
+                if command['op'] == 'duplicate' and data.get('withAttached'):
+                    tracks = project.attachments(command['id'], pending)
+                focus = project.edit(**command)
+                if tracks:
+                    pending[focus.id] = tracks
+                return dict(timeline=project.timeline.data(), selected=focus.id, attachments=pending)
+            if pending:
+                project.copy_attachments(pending)
         project.save()
         state = self.store.read()
         if plate(state[0]) != self.published[0]:

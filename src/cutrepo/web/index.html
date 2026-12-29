@@ -385,6 +385,7 @@
             <input id="png-file" type="file" accept="image/png" hidden />
             <select id="png-anchor" aria-label="新贴图时间依据">
               <option value="source">跟随原片</option>
+              <option value="clip">仅当前片段</option>
               <option value="output">固定成片</option>
             </select>
             <div class="row" id="track-header" hidden>
@@ -433,6 +434,7 @@
             <button id="left" data-icon="left">前移片段</button>
             <button id="right" data-icon="right">后移片段</button>
             <button id="duplicate" data-icon="copy">复制片段</button>
+            <button id="duplicate-attached" title="复制片段及其绑定的画面和声音">连同效果复制</button>
             <button id="remove-clip" data-icon="trash">删除片段</button>
           </div>
         </div>

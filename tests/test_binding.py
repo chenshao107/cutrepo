@@ -60,6 +60,9 @@ class BindingTest(unittest.TestCase):
     def test_groups_and_locked_atomicity(self):
         p = self.p
         p.group('effect', 'Effect', ['sfx', 'lens'])
+        self.assertEqual(p.objects['lens'].parent, 'effect')
+        self.assertEqual(p.objects['lens'].clip_id, 'sales')
+        self.assertEqual(p.objects['effect'].describe()['group']['members'], ['sfx', 'lens'])
         p.transform_group('effect', dx=4, dy=1, scale=2, frames=1, hidden=True)
         self.assertEqual(p.objects['lens'].transform.x, 20)
         self.assertEqual(p.objects['sfx'].timing.start, 3)

@@ -3,6 +3,7 @@ import { $, errorMessage } from "./dom";
 import type { Metadata, Player, Span, Status, Timeline } from "./model";
 import type { Controls } from "./controls";
 import type { Layers } from "./layers";
+type Attachments = Record<string, Record<string, number>>;
 type Command =
   | { op: "split"; start: number }
   | { op: "keep" | "remove" | "trim"; start: number; end: number }
@@ -19,11 +20,12 @@ export function setupTimeline({
   layers,
 }: Player & { select: (start: number, end: number) => void; controls: Controls; layers: Layers }) {
   const strip = $("segments"),
-    history: { cuts: Span[]; ids: string[]; bindings: Timeline["bindings"]; index: number }[] = [];
+    history: { cuts: Span[]; ids: string[]; bindings: Timeline["bindings"]; attachments: Attachments; index: number }[] = [];
   let source: Timeline,
     cuts: Span[],
     ids: string[],
     bindings: Timeline["bindings"],
+    attachments: Attachments = {},
     pending = false,
     message = "",
     index = 0,
@@ -33,8 +35,12 @@ export function setupTimeline({
   const equal = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
   const dirty = () => source && (!equal(cuts, source.segments) || !equal(ids, source.ids) || !equal(bindings, source.bindings));
   const frames = (list: Span[]) => list.reduce((n, [a, b]) => n + b - a, 0);
-  const original = () =>
-    source.shots?.length ? source.shots.map((s) => [s.offset, s.end]) : [[0, source.frames]];
+  function original() {
+    const shots = source.shots;
+    if (!shots?.length) return equal(cuts, [[0, source.frames]]) && ids[0] === "clip_0";
+    return cuts.length === shots.length && shots.every((s, i) =>
+      ids[i] === s.id && cuts[i][0] === s.offset && cuts[i][1] === s.end);
+  }
 
   // Splitting alone leaves the existing preview valid for further cuts.
   function coalesce(list: Span[]) {
@@ -69,10 +75,10 @@ export function setupTimeline({
     $("remove-range", "button").disabled = $("keep-range", "button").disabled =
       blocked || !synced || full || Math.round(start * source.fps) >= Math.round(end * source.fps);
     $("undo-cut", "button").disabled = blocked || !history.length;
-    $("original", "button").disabled = blocked || equal(cuts, original());
+    $("original", "button").disabled = blocked || original();
     $("left", "button").disabled = blocked || index === 0;
     $("right", "button").disabled = blocked || index === cuts.length - 1;
-    $("duplicate", "button").disabled = blocked;
+    $("duplicate-attached", "button").disabled = $("duplicate", "button").disabled = blocked;
     $("remove-clip", "button").disabled = blocked || cuts.length < 2;
     $("save-cut", "button").disabled = blocked || !changed;
     $("trim-fields", "fieldset").disabled = blocked;
@@ -92,9 +98,11 @@ export function setupTimeline({
     const [a, b] = cuts[i];
     $("in-frame", "input").value = String(a);
     $("out-frame", "input").value = String(b);
+    const shot = source.shots?.find((s) => s.offset <= a && b <= s.end);
+    $("in-frame", "input").min = String(shot?.offset ?? 0);
     $("in-frame", "input").max = String(b - 1);
     $("out-frame", "input").min = String(a + 1);
-    $("out-frame", "input").max = String(source.frames);
+    $("out-frame", "input").max = String(shot?.end ?? source.frames);
     update();
   }
 
@@ -130,7 +138,7 @@ export function setupTimeline({
   }
 
   const draft = () => ({ ...source, segments: cuts, ids, bindings });
-  async function change(command: Command) {
+  async function change(command: Command, withAttached = false) {
     if (pending || saving || busy) return;
     video.pause();
     message = "";
@@ -145,13 +153,16 @@ export function setupTimeline({
           version,
           revision: layers.revision(),
           timeline: draft(),
+          attachments,
+          withAttached,
           command: { ...command, id: ids[index] },
         }),
       });
       if (!res.ok) throw Error("片段操作失败，请核对工程版本和帧范围");
-      const next: { timeline: Timeline; selected: string } = await res.json();
+      const next: { timeline: Timeline; selected: string; attachments: Attachments } = await res.json();
       if (version !== base) return;
-      history.push({ cuts, ids, bindings, index });
+      history.push({ cuts, ids, bindings, attachments, index });
+      attachments = next.attachments;
       cuts = next.timeline.segments;
       ids = next.timeline.ids;
       bindings = next.timeline.bindings;
@@ -173,11 +184,12 @@ export function setupTimeline({
   $("undo-cut", "button").onclick = () => {
     const previous = history.pop();
     if (!previous) return;
-    ({ cuts, ids, bindings, index } = previous);
+    ({ cuts, ids, bindings, attachments, index } = previous);
     draw();
   };
   $("discard-cut", "button").onclick = () => {
     history.length = 0;
+    attachments = {};
     cuts = source.segments;
     bindings = source.bindings;
     ids = source.ids;
@@ -186,6 +198,7 @@ export function setupTimeline({
   $("left", "button").onclick = () => change({ op: "move", index: index - 1 });
   $("right", "button").onclick = () => change({ op: "move", index: index + 1 });
   $("duplicate", "button").onclick = () => change({ op: "duplicate" });
+  $("duplicate-attached", "button").onclick = () => change({ op: "duplicate" }, true);
   $("remove-clip", "button").onclick = () => change({ op: "delete" });
   $("cut-fields", "form").onsubmit = (e) => {
     e.preventDefault();
@@ -207,6 +220,7 @@ export function setupTimeline({
           version,
           revision: layers.revision(),
           timeline: draft(),
+          attachments,
         }),
       });
       if (!res.ok) throw Error("时间线保存失败，请确认工程版本和源帧范围。");
@@ -225,6 +239,7 @@ export function setupTimeline({
       saving = false;
       message = "";
       history.length = 0;
+      attachments = {};
       $("edit").hidden = !source;
       if (source) {
         cuts = source.segments;

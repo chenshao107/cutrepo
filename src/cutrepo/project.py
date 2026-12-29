@@ -58,8 +58,17 @@ class Object:
     script: str | None = None
     components: dict = field(default_factory=dict, repr=False)
 
+    @property
+    def parent(self):
+        return self.project._tracks.get(self.id, {}).get('parent')
+
+    @property
+    def clip_id(self):
+        return self.project._tracks.get(self.id, {}).get('clipId')
+
     def describe(self):
-        return dict(id=self.id, name=self.name, kind=self.kind, prototype=self.prototype,
+        return dict(parent=self.parent, clipId=self.clip_id,
+                    group=deepcopy(self.project.groups.get(self.id)), id=self.id, name=self.name, kind=self.kind, prototype=self.prototype,
                     anchor=self.anchor, script=self.script,
                     components={k: v.as_dict() for k, v in self.components.items()})
 
@@ -323,7 +332,7 @@ class Project:
         self._tracks[key] = item
         sound = item.get('kind') == 'audio'
         obj = self._register(key, 'audio' if sound else 'layer', name,
-                             prototype=item['prototype'], anchor=item.get('clipId', item['anchor']),
+                             prototype=item['prototype'], anchor=item['anchor'],
                              script=item['component']['name'] if item.get('component') else None)
         patch = scene.decode_layer(self._data['overrides'].get(key, {}))
         if sound:
@@ -456,24 +465,48 @@ class Project:
         self._index()
         return self.objects[item['id']]
 
+    def attachments(self, key, pending=None):
+        """Map tracks to offsets on a fresh copy. Drafts can copy earlier drafts."""
+        edit = self.timeline
+        i = edit.ids.index(key)
+        start = edit.segments[i][0]
+        tracks = {}
+        for item in self._tracks.values():
+            if item['anchor'] == 'clip':
+                base = edit.local_zero(i, item)
+                if base is not None:
+                    tracks[item['id']] = base - start
+        for parent, offset in edit.bindings[i].items():
+            for track, shift in (pending or {}).get(parent, {}).items():
+                tracks[track] = offset + shift - start
+        return tracks
+
+    def copy_attachments(self, pending):
+        """Materialize only copies surviving the entire sequence transaction."""
+        surviving = {k for row in self.timeline.bindings for k in row}
+        for target, tracks in pending.items():
+            if target not in surviving:
+                continue
+            attached = {}
+            for key, offset in tracks.items():
+                item = self._tracks[key]
+                if (item['anchor'] != 'clip' or type(offset) is not int
+                        or abs(offset) > self.timeline.frames):
+                    raise ValueError('副本绑定无效')
+                copied = self._copy_track(key, clipId=target, clipOffset=offset)
+                if 'parent' in item:
+                    attached.setdefault(item['parent'], []).append(copied)
+            for parent, members in attached.items():
+                self._copy_group(parent, members)
+        self._index()
+
     def duplicate(self, key, *, with_attached=False):
         obj = self.objects[key]
         if obj.kind == 'clip':
-            old = self.timeline
-            i = old.ids.index(key)
+            tracks = self.attachments(key) if with_attached else {}
             clone = self.edit('duplicate', id=key)
-            if with_attached:
-                attached = {}
-                for item in list(self._tracks.values()):
-                    base = old.local_zero(i, item)
-                    if item['anchor'] == 'clip' and base is not None:
-                        copied = self._copy_track(item['id'], clipId=clone.id,
-                                                  clipOffset=base - old.segments[i][0])
-                        if 'parent' in item:
-                            attached.setdefault(item['parent'], []).append(copied)
-                for parent, members in attached.items():
-                    self._copy_group(parent, members)
-                self._index()
+            if tracks:
+                self.copy_attachments({clone.id: tracks})
             return self.objects[clone.id]
         if with_attached:
             raise ValueError('只有主轨片段可连同绑定对象复制')

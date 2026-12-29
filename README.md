@@ -749,13 +749,13 @@ def build():
     ]).compose(fps=30)
 ```
 
-网页主轨悬停查看文件和时间。用 `p.timeline.origin(成片帧)` 查询原片、镜头和当前实例，用 `list(p.timeline.occurrences("live-b.mp4", 960))` 反查全部使用位置。帧号均按工程帧率计算，路径以工程为基准。反馈和播放头自动带上已知的 origin。直接返回 MediaSource.clip 也能回查。自由合成、时间变换或画布重新采样后无法确认映射时返回 None。已保存切点后，变更命名镜头的顺序或取材范围需迁移切点。
+网页主轨悬停查看文件和时间。用 `p.timeline.origin(成片帧)` 查询原片、镜头和当前实例，用 `list(p.timeline.occurrences("live-b.mp4", 960))` 反查全部使用位置。帧号均按工程帧率计算，路径以工程为基准。反馈和播放头自动带上已知的 origin。直接返回 MediaSource.clip 也能回查。自由合成、时间变换或画布重新采样后无法确认映射时返回 None。网页修剪限定在当前命名镜头的范围内。已保存切点后，变更命名镜头的顺序或取材范围需迁移切点。
 
 ### 绑定片段的一次出现
 
 用 `from cutrepo import clip`，在 `ui.layer`、`ui.html`、`ui.svg`、`ui.video`、`ui.audio` 里传 `anchor=clip("sales")`。此时 start 和 end 是该片段初始入点后的秒数，网页和对象 timing 显示局部帧。向内修剪会裁去相应内容，切开后动画和淡入淡出继续原来的进度。没有保留的区间不播放，对象和手调值仍在。
 
-普通主轨副本不携带这类对象。Python 中用 `p.duplicate("sales", with_attached=True)` 复制独立的绑定对象。用 `p.save()` 保存。需要每次出现都重复的效果继续用 `anchor="source"`，固定成片位置用 `anchor="output"`。
+网页添加 PNG 时选「仅当前片段」即可绑定播放头所在的实例。普通主轨副本不携带这类对象。网页选「连同效果复制」后，可以撤销草稿，应用剪辑时才会创建副本。Python 中用 `p.duplicate("sales", with_attached=True)` 复制独立的绑定对象。用 `p.save()` 保存。需要每次出现都重复的效果继续用 `anchor="source"`，固定成片位置用 `anchor="output"`。
 
 ### 编组调整图层和声音
 
@@ -767,7 +767,7 @@ with ui.group_object("sales_fx", "弹幕放大镜"):
     ui.audio("ding", "提示音", "ding.wav", anchor=clip("sales"), start=2)
 ```
 
-在网页「图层与音频」里可新建、折叠或复制组，应用组变换和整组隐藏。组内仍按全局 z 合成，成员可以独立编辑。Python 对应 `p.group("fx", "提示", ["arrow", "ding"])`（仅未编组成员）、`p.transform_group("sales_fx", dx=-10, scale=1.1, frames=2)`、`p.duplicate("sales_fx")` 和 `p.save()`。缩放以可视成员中心点的平均位置为中心，一次性写回成员变换。整组隐藏同时关闭声音，重新显示时保留原有单项状态。组内有锁定对象时不能整体变换，时间依据不同只能调空间和显隐。当前为单层编组，脚本定义的组在脚本中解除，网页或 Python 新建的组可用 `p.ungroup(id)`。参数分栏仍用 ui.group。
+在网页「图层与音频」里可新建、折叠或复制组，应用组变换和整组隐藏。组内仍按全局 z 合成，成员可以独立编辑。Python 对应 `p.group("fx", "提示", ["arrow", "ding"])`（仅未编组成员）、`p.transform_group("sales_fx", dx=-10, scale=1.1, frames=2)`、`p.duplicate("sales_fx")` 和 `p.save()`。缩放以可视成员中心点的平均位置为中心，一次性写回成员变换。整组隐藏同时关闭声音，重新显示时保留原有单项状态。组内有锁定对象时不能整体变换，时间依据不同只能调空间和显隐。当前为单层编组，脚本定义的组在脚本中解除，网页或 Python 新建的组可用 `p.ungroup(id)`。用 `p.objects[id].parent` 读取父组，`p.objects[id].clip_id` 读取片段绑定，`p.groups` 列出成员。参数分栏仍用 ui.group。
 
 ### 批量改稿与恢复
 

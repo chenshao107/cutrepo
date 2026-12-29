@@ -211,7 +211,8 @@ def check(root, browser, url):
     page.set_default_timeout(45000)
     page.goto(url)
     page.wait_for_function('video.readyState >= 2')
-    page.on("pageerror", lambda error: print("Browser error", error))
+    browser_errors = []
+    page.on("pageerror", lambda error: browser_errors.append(str(error)))
     check_compact_tracks(page)
     check_layers(root, page)
     page.click('[data-mode="all"]')
@@ -443,6 +444,7 @@ def check(root, browser, url):
     page.locator('#segments button').nth(1).click()
     page.wait_for_selector('.sticker[data-layer^="layer_"]:visible')
     assert page.locator('.sticker[data-layer^="png_"]').is_hidden()
+    assert not browser_errors, browser_errors
     print('PASS clip-only sticker, draft undo and independent copy')
 
 

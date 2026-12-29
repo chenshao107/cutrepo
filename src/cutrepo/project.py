@@ -132,6 +132,8 @@ class Project:
                 result[key] = dict(resolve(spec, {}), stale=True)
             else:
                 result[key] = resolve(spec, edit)
+                if result[key]['shots'] != spec['shots']:
+                    result[key]['original'] = spec['shots']
         return result
 
     def set_candidate(self, key, *, selected=None, shots=None):

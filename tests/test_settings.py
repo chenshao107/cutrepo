@@ -69,6 +69,7 @@ CANDIDATES = {'sales': Candidate('销售', [shot('setup','a.mp4',3,6), shot('lin
         p.save()
         q = Project.open(self.root)
         self.assertTrue(q.candidates['sales']['selected'])
+        self.assertEqual(len(q.candidates['sales']['original']), 2)
         part, = q.candidate_sequence('sales').shots
         self.assertEqual((part.source.path, part.start), (self.root/'b.mp4', 4))
         self.assertEqual(p.timeline.data(), q.timeline.data())
@@ -112,10 +113,15 @@ def browser_check(page, url, root):
     page.click('#ideas-open')
     page.click('#idea-all')
     page.wait_for_function("document.querySelector('#idea-player').readyState >= 2")
+    page.locator('#idea-rows input').first.fill('0.2')
     page.check('#idea-keep')
     page.click('#idea-save')
     page.wait_for_function("document.querySelector('#idea-message').textContent.includes('已保存')")
     assert Project.open(root).candidates['pick']['selected']
+    page.click('#idea-reset')
+    assert page.locator('#idea-rows input').first.input_value() == '0'
+    page.click('#idea-save')
+    page.wait_for_function("document.querySelector('#idea-message').textContent.includes('已保存')")
     page.click('#idea-close')
     page.click('#project-open')
     assert page.input_value('[name=width]') == '320'

@@ -3,7 +3,7 @@ import type { ReadyStatus } from "./model";
 import { readOnly } from "./preview";
 
 type Shot = { id: string; path: string; start: number; end: number };
-export type Idea = { title: string; note: string; shots: Shot[]; selected: boolean; stale?: boolean };
+export type Idea = { title: string; note: string; shots: Shot[]; original?: Shot[]; selected: boolean; stale?: boolean };
 
 export function setupCandidates(hasDraft: () => boolean) {
   const dialog = $("ideas", "dialog"), open = $("ideas-open", "button");
@@ -113,6 +113,11 @@ export function setupCandidates(hasDraft: () => boolean) {
     dialog.showModal();
   };
   keep.onchange = mark;
+  $("idea-reset").onclick = () => {
+    const idea = base.meta.candidates![key];
+    shots = structuredClone(idea.original ?? idea.shots);
+    mark(); draw();
+  };
   $("idea-all").onclick = () => void watch(0, true);
   $("idea-close").onclick = () => { if (discard()) dialog.close(); };
   dialog.oncancel = e => { if (!discard()) e.preventDefault(); };

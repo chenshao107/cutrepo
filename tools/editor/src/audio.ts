@@ -147,16 +147,18 @@ export function setupAudio(video: HTMLVideoElement) {
       if (active && !video.paused) timer = window.setTimeout(sync, 60);
     },
     async play() {
-      if (!Object.keys(request?.values ?? {}).length) return video.play();
       const key = signature;
       message.textContent = "";
       try {
+        if (!Object.keys(request?.values ?? {}).length) return await video.play();
         await unlock();
-        if (!active) return video.play();
+        if (!active) return await video.play();
         const start = video.currentTime >= length ? 0 : video.currentTime;
         await read(Math.floor(start / seconds));
         if (key === signature) await video.play();
       } catch (error) {
+        // A fast pause or a preview replacement can cancel an in-flight play().
+        if (error instanceof DOMException && error.name === "AbortError") return;
         report(error);
       }
     },

@@ -1,3 +1,4 @@
+import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import type { Metadata, Player, Span, Status, Timeline } from "./model";
 import type { Controls } from "./controls";
@@ -233,7 +234,8 @@ export function setupTimeline({
       return source.ids.at(-1);
     },
     status(s: Status) {
-      busy = s.busy;
+      busy = readOnly(s);
+      if (saving && s.preview?.stale && !s.busy) message = "已保存，等待更新预览";
       if (s.error) saving = false;
       update();
     },

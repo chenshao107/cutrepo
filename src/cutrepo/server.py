@@ -12,8 +12,7 @@ from PIL import Image
 
 from . import audio, editor, feedback, scene, ui
 from .library import Library, create, project_path
-from .project import Project
-from .session import EDIT_ROUTES, layer_data, plate
+from .session import EDIT_ROUTES, layer_data
 
 WEB = Path(__file__).parent / 'web'
 
@@ -104,18 +103,15 @@ class Handler(BaseHTTPRequestHandler):
             with self.session.lock:
                 data = dict(status, notes=feedback.pending(self.session.store.cache),
                             projectPath=str(self.session.store.root))
-                data.pop('plate', None)
+                data['preview'] = self.session.preview()
                 focus = data.get('focus')
                 if focus and not (self.session.store.cache / (focus['version'] + '.focus.jpg')).is_file():
                     data.pop('focus')
                 if 'meta' in status:
                     try:
-                        state = self.session.store.read()
-                        project = Project(status['meta'], state, store=self.session.store)
+                        project = self.session.display_project()
                         data['meta'] = dict(status['meta'], layers=project.layers, audio=project.audio)
                         data.update(layer_data(project))
-                        if status['plate'] != plate(state[0]):
-                            data['busy'] = True
                     except (ValueError, TypeError, KeyError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)
             return self.reply(data)
@@ -174,8 +170,7 @@ class Handler(BaseHTTPRequestHandler):
     def control(self, data):
         status = self.session.status
         with self.session.lock:
-            if not status.get('version') or data['version'] != status['version']:
-                raise ValueError('预览版本已更新，请重试')
+            self.session.require_current(data['version'])
             meta = status['meta']
             values = ui.validate_all(meta['controls'], data['values'])
             t = float(data['time'])
@@ -192,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
+            if self.path not in EDIT_ROUTES | {'/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
@@ -205,9 +200,13 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/preview':
+                return self.reply(self.session.configure_preview(data['action'], data.get('seconds', 600)))
             if self.path == '/audio':
                 with self.session.lock:
-                    project = self.session.current_project(data)
+                    project = self.session.display_project()
+                    if data['version'] != status['version'] or data['revision'] != project.revision:
+                        raise scene.Conflict('音频预览已更新')
                     read = self.session.decode_audio
                 pcm = audio.preview(project, read, data['block'], data['values'])
                 return self.reply(pcm, 'application/octet-stream')
@@ -269,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if data['version'] != status.get('version'):
                         return self.send_error(409)
-                    project = Project(status['meta'], store=self.session.store)
+                    project = self.session.display_project()
                     meta = status['meta']
                     t,a,b = (float(data[k]) for k in ('time','start','end'))
                     if not (0 <= t <= meta['duration'] and 0 <= a < b <= meta['duration']):

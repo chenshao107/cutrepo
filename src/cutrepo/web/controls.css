@@ -542,3 +542,24 @@ header > :not(#title) {
 #project-form small { line-height: 1.55; color: #adb6c7; }
 #project-info { color: #ffd596; }
 #delivery-file { color: var(--mint); }
+
+header { min-height: 64px; height: auto; flex-wrap: wrap; padding-block: 9px; }
+#preview-tools { display: flex; align-items: center; gap: 5px; }
+#preview-mode, #preview-refresh, #preview-resume {
+  background: #25272e;
+  border: 1px solid #393b44;
+  border-radius: 7px;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  height: 34px;
+  padding: 0 8px;
+}
+#preview-refresh { width: 34px; font-size: 19px; }
+#preview-tools :enabled:hover { border-color: var(--mint); }
+#preview-tools :disabled { cursor: default; }
+#status[data-pending="true"], #preview-resume { color: #ffd38b; }
+@media (max-width: 900px) {
+  header #status { order: 2; width: 100%; margin-left: 0; }
+  #preview-tools { margin-left: auto; }
+}

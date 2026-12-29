@@ -60,6 +60,13 @@ def track_file(file):
         inputs.setdefault(str(name), stamp(file))
 
 
+def watch(path):
+    """Declare an input read by custom Python, even before the file exists."""
+    file = Path(path).expanduser().absolute()
+    track_file(file)
+    return file
+
+
 def project_file(path):
     file = Path(path).resolve()
     if not file.is_relative_to(Path.cwd()):

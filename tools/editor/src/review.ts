@@ -1,3 +1,4 @@
+import { setupPreview } from "./preview";
 import { setupSettings } from "./settings";
 import { $, errorMessage } from "./dom";
 import { iconButton } from "./icons";
@@ -338,6 +339,7 @@ function load(s: ReadyStatus) {
   v.onerror = () => hint("浏览器无法加载预览，请检查 H.264 支持。");
   v.src = "./" + ver + ".mp4";
 }
+const preview = setupPreview();
 async function poll(): Promise<void> {
   try {
     const response = await fetch("./status");
@@ -347,10 +349,10 @@ async function poll(): Promise<void> {
     }
     if (!response.ok) throw Error("读取工程失败");
     const s: Status = await response.json();
-    $("status").textContent = s.error ? "● 构建失败" : s.busy ? "● 正在渲染" : "● 预览已更新";
+    preview(s);
     $("error").textContent = s.error || "";
     previewFocus(s);
-    if (!focusFrame.hidden) $("status").textContent = "● 当前帧已更新，正在渲染视频";
+    if (!focusFrame.hidden && !s.preview?.paused) $("status").textContent = "● 当前帧已更新，正在渲染视频";
     if (s.version && s.version !== ver && !s.layerError) {
       if (controls.hasDraft() || cuts.hasDraft()) {
         $("status").textContent = "工程有新版，请先记录并撤销未保存的试调或剪辑";

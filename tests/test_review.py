@@ -377,6 +377,22 @@ def check(root, browser, url):
     page.wait_for_selector('#still:visible')
     print('PASS cut, reorder, trim, feedback mapping, delete range and restore')
 
+    page.select_option('#preview-mode', 'manual')
+    page.wait_for_function("async () => (await (await fetch('./status')).json()).preview.mode === 'manual'")
+    old_src = page.evaluate('video.src')
+    page.click('#apply')
+    page.wait_for_function("document.querySelector('#status').textContent.includes('旧版')")
+    page.wait_for_selector('#still', state='hidden')
+    assert page.evaluate('video.src') == old_src
+    assert json.loads((root/'scene.json').read_text())['parameters']['hit.power'] == 40
+    page.click('#play')
+    page.wait_for_function('!video.paused')
+    page.click('#play')
+    page.click('#preview-refresh')
+    page.wait_for_function('old => video.src !== old && video.readyState >= 2', arg=old_src)
+    assert power.input_value() == '40'
+    print('PASS deferred controls, previous playback and manual refresh')
+
 
 
 if __name__ == '__main__':

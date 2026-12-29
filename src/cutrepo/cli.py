@@ -127,6 +127,11 @@ def main():
             cmd.add_argument('--crf', type=int, help='发布 MP4 质量 0–51，越小质量越高')
             for option in ('frame', 'start', 'end'):
                 cmd.add_argument('--'+option, type=float)
+    preview = commands.add_parser('preview', help='控制已打开工程的网页预览')
+    preview.add_argument('action', choices=['auto', 'manual', 'refresh', 'pause', 'resume'])
+    preview.add_argument('path', nargs='?', default='.', type=Path)
+    preview.add_argument('--port', default=port_default, type=int)
+    preview.add_argument('--seconds', type=int, help='暂停时长，默认 600 秒，最长 86400 秒')
     assets = commands.add_parser('assets', help='登记、查看或找回工程素材')
     actions = assets.add_subparsers(dest='action', required=True)
     for name in ('add', 'list', 'relink'):
@@ -215,6 +220,13 @@ def main():
                     webbrowser.open(url)
             elif args.command == 'close':
                 request(port, '/api/close', {'id': key})
+            elif args.command == 'preview':
+                data = dict(action=args.action)
+                if args.seconds is not None:
+                    if args.action != 'pause' or not 1 <= args.seconds <= 86400:
+                        parser.error('--seconds 仅用于 pause，取值 1 至 86400')
+                    data['seconds'] = args.seconds
+                print(json.dumps(request(port, f'/projects/{key}/preview', data)))
             elif args.command == 'status':
                 print(json.dumps(request(port, f'/projects/{key}/status'), ensure_ascii=False, indent=2))
     except (OSError, ValueError) as exc:

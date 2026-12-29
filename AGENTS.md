@@ -25,7 +25,8 @@
 - “这里”“这一帧”“选中的这段”指 .review/state.json 的 time 和 [start, end)，单位为秒，使用成片时间。选中的对象对应可选字段 object，用 ID 查找 Project.open().objects 中的对象。对象可能被锁定，播放头不一定在它的区间内。文件不存在时不要猜测选区。
 - 对照 `cutrepo status .` 的 version、busy 和 error 确认当前显示的是哪版。选区沿用时间码，剪辑改动时长后要结合前后画面判断。旧版反馈不会自动跟随片段位置。
 - 用 cutrepo render output/check.png --frame 4.1 查画面。用 cutrepo render output/check.mp4 --start 3.5 --end 5 核对动作和声音。时间按实际需求替换。cutrepo render 遇到同名文件会自动另存，请读取终端打印的实际路径，避免误查旧文件。
-- 直接局部修改 Python 源码，保留用户编辑。服务监听保存后重建。不要用手改预览文件代替修改源码。不要直接修改或清空用户的反馈文件。
+- 已打开工程需要连续改脚本、字幕或时间线时，先看 `cutrepo status .` 的 `preview`。自动模式且未暂停时用 `cutrepo preview pause` 暂停预览，完成或中断时用 `cutrepo preview resume` 结束自己发起的暂停。默认 600 秒自动恢复，长任务可指定 `--seconds`。保留用户的手动模式和已有暂停。未打开的工程直接编辑即可，无需为暂停启动服务。
+- 中途可独立抽帧或用 `cutrepo preview refresh` 请求一次更新。确认 `busy`、`error` 和 `preview.stale` 再判断网页是否显示最新版本。直接局部修改 Python 源码，保留用户编辑。自定义文件读取用 `from cutrepo import watch` 和 `watch("analysis/字幕.txt").read_text()` 等显式声明依赖。不要用手改预览文件代替修改源码。不要直接修改或清空用户的反馈文件。
 
 ## 正式交付
 

@@ -107,6 +107,24 @@ cutrepo render output/final.mp4
 - 关闭页面后工程仍可继续构建。在首页点「关闭工程」或执行 `cutrepo close 路径` 释放该工程的进程。移除记录只影响最近列表。执行 `cutrepo stop` 会关闭整个服务。
 - 从其他目录导出用 `cutrepo render --project ~/Videos/第一部作品 ./out.mp4`。相对输出路径按调用命令的目录解析。命令行导出无需启动 Web 服务。
 
+### 控制网页预览更新
+
+顶部选择「自动更新」或「手动更新」。默认自动。手动模式在打开工程时仍生成首次预览，之后保存源码、时间线或全局参数，可等整批改完再点 **↻ 立即更新**。只需浏览器合成的图层位置等调整仍可直接预览。选择按工程保存在本机 `.review/`，同一工程的所有标签页共享。
+
+Agent 可以在已打开的工程中临时暂停预览，避免每次保存都启动渲染。以下命令默认作用于当前目录，也可在动作后带工程路径和 `--port`。
+
+```bash
+cutrepo preview pause --seconds 600
+# 批量修改工程。需要中途检查时可任选一种方式
+cutrepo render output/check.png --frame 4.1
+cutrepo preview refresh
+cutrepo preview resume
+```
+
+- `pause` 停止正在进行的网页预览构建，保留已完成的版本。默认暂停 600 秒，可设 1 至 86400 秒。再次暂停会重新计时。网页显示倒计时，点「结束暂停」或执行 `resume` 可提前恢复。超时、结束暂停和服务重启都保留原来的自动或手动选择。
+- `refresh` 只请求一次更新，不结束暂停。切换长期模式用 `cutrepo preview manual` 或 `cutrepo preview auto`。用 `cutrepo status .` 的 `preview` 查看模式、暂停状态、剩余秒数及是否仍在看旧版。暂停仅控制网页预览，不会取消正式导出或阻止命令行渲染。
+- 暂停期间或修改待更新时，仍能播放已有预览、选中对象和写反馈。反馈按所见版本定位。为避免覆盖更新，网页保存和导出需等预览同步并结束暂停。
+
 ### 从画面跳到 VS Code
 
 在 VS Code 的 Linux、WSL 或 Remote SSH 集成终端中，从当前单文件夹工作区根目录打开工程。预览页可以放在 VS Code 集成浏览器或外部浏览器。
@@ -626,7 +644,11 @@ cutrepo render output/frame.png --frame 4.1
 
 当前选区写入 `.review/state.json`，待办写入 `.review/notes.json`，已处理的意见保存在 `.review/notes-archive.json`。单位为秒，起点包含、终点不包含。该目录不提交 Git。不同工程的选区相互独立。同一工程开多个页面会覆盖该工程的当前选区。最后两个预览版本保留在本机。
 
-服务监听根目录 Python 文件和 assets、analysis、scenes、effects 下的文件。源码图层在其他目录中声明的文件也会监听，首次构建失败后修复已登记的依赖即可触发重试。每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段按工程预览高度限制的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出按所选预设编码。请只运行信任的工程。长回放用原片时间区间定位，按需解码。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
+服务检查 `main.py`、实际导入的工程 Python 模块、影响画面的工程设置和登记过的输入。素材、贴图和源码图层通过框架接口读取时自动登记。往 `analysis/` 写临时截图、OCR 日志，或往 `assets/` 放未引用的文件，都不会单独触发构建。
+
+自定义 Python 直接读取的文件请显式声明，例如 `from cutrepo import watch` 后用 `text = watch("analysis/subtitles.txt").read_text()`。`watch` 返回绝对路径。若这段逻辑还使用了 `@preview_cache`，将输入同时列入 `depends_on`，让缓存跟着文件变化失效。动态扫描目录或未知依赖变化时可以点击「立即更新」。
+
+每次重建单独执行 Python，播放头已同步且页面暂停时，先合成当前帧，再编码整段按工程预览高度限制的 H.264/MP3 预览。保持选中对象和时间位置，超出新时长的位置会被截断。正式导出按所选预设编码。请只运行信任的工程。长回放用原片时间区间定位，按需解码。语法错误时保留上版预览。浏览器的逐帧操作按秒数寻址，精确检查用 cutrepo render 抽帧。
 
 运行 `.venv/bin/python -m unittest discover` 检查时间映射、跨切点音频和对象范围，同时检查参数校验和导出后的亮度、音量联动。可选浏览器回归测试需要 Playwright 和 Chromium。在根目录用装有 Playwright 的 Python 执行 `python3 tests/test_review.py`、`python3 tests/test_switch.py`、`python3 tests/test_source_editor.py`、`python3 tests/test_audio.py` 、`python3 tests/test_feedback.py` 和 `python3 tests/test_settings.py`。六组测试使用临时工程，前两组分别监听 18787 和 18789，可用 `CHROMIUM` 指定浏览器路径。后四组使用临时端口，可用 `CUTREPO_CHROMIUM` 指定浏览器路径。
 

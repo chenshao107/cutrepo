@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import locations, ui
 from .video import Video, VideoSource, write_sheets
-from .documents import SourceCue, SourceSequence
+from .documents import SourceCue, SourceSequence, track_file
 
 # Coordinates are in full resolution pixels. Time is in native anchor frames.
 FIELDS = {"x", "y", "scale", "rotation", "opacity", "visible", "locked", "z", "start", "end"}
@@ -249,6 +249,7 @@ class Layer:
             if isinstance(self.source, Image.Image):
                 self.image = self.source.convert("RGBA")
             else:
+                track_file(root / self.source)
                 with Image.open(root / self.source) as image:
                     self.image = image.convert("RGBA")
             width, height = self.image.size

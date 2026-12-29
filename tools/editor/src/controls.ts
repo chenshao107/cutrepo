@@ -1,3 +1,4 @@
+import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import { createSourceEditor } from "./editor";
 import type { Control, ObjectInfo, Inspector, Status } from "./model";
@@ -41,8 +42,8 @@ export function setupControls({
   function buttons() {
     $("apply", "button").disabled = !dirty || saving || busy || sourcePending;
     $("discard", "button").disabled = !dirty || saving;
-    $("defaults", "button").disabled = saving;
-    panel.inert = saving;
+    $("defaults", "button").disabled = saving || busy;
+    panel.inert = saving || busy;
     $("full", "button").disabled = dirty;
     $("commit").hidden = !dirty;
     for (const obj of objects.values()) {
@@ -383,8 +384,15 @@ export function setupControls({
         }),
       });
       if (!res.ok) throw Error("保存失败");
-      const result: { error?: string } = await res.json();
+      const result: { error?: string; deferred?: boolean } = await res.json();
       if (result.error) throw Error(result.error);
+      if (saving && result.deferred) {
+        // The disk edit is committed. Show controls matching the playable version.
+        saving = false;
+        busy = true;
+        restore("value");
+        message("参数已保存，当前仍可播放旧版。点击 ↻ 更新预览。");
+      }
     } catch (err) {
       saving = false;
       buttons();
@@ -418,7 +426,7 @@ export function setupControls({
       return !dirty;
     },
     status(s: Status) {
-      busy = s.busy;
+      busy = readOnly(s);
       if (saving && s.error) {
         saving = false;
         message("构建失败，请检查错误并重新应用。");

@@ -1,3 +1,4 @@
+import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import { setupAudio, setupAudioPanel, waveform } from "./audio";
 import type { Controls } from "./controls";
@@ -142,6 +143,7 @@ export function setupLayers({
     total: number,
     parts: { a: number; b: number; offset: number }[],
     blocked = false,
+    reviewing = false,
     saving = false,
     drag: Drag | null = null,
     snap = true,
@@ -578,7 +580,7 @@ export function setupLayers({
         "chosen",
         editing && item.id === selection && !v.locked && !blocked,
       );
-      item.box.style.pointerEvents = v.locked || blocked || !editing ? "none" : "auto";
+      item.box.style.pointerEvents = v.locked || (blocked && !reviewing) || !editing ? "none" : "auto";
     }
     const summary = visible + " / " + items.length;
     if ($("layer-count").textContent !== summary) $("layer-count").textContent = summary;
@@ -817,7 +819,7 @@ export function setupLayers({
     $("layer-commit").hidden = !dirty();
     $("layer-save").textContent = items.some((i) => i.kind === "audio") ? "保存调整" : "保存图层";
     $("layer-save", "button").disabled =
-      saving ||
+      blocked ||
       conflict ||
       items.some(
         (i) =>
@@ -910,7 +912,7 @@ export function setupLayers({
     };
   }
   function inspectFrame(item?: Track, frame?: number) {
-    if (!items.length || blocked || drag) return;
+    if (!items.length || (blocked && !reviewing) || drag) return;
     preview.hide();
     video.pause();
     if (item) pick(item, frame);
@@ -946,7 +948,7 @@ export function setupLayers({
     panel();
   }
   function pick(item: Track, frame?: number) {
-    if (blocked) return;
+    if (blocked && !reviewing) return;
     video.pause();
     controls.clear();
     selection = item.id;
@@ -1047,12 +1049,12 @@ export function setupLayers({
   };
 
   function begin(e: PointerEvent, item: Track, op: string, span?: Span) {
-    if (e.button !== 0 || blocked || drag) return;
+    if (e.button !== 0 || drag || (blocked && !reviewing)) return;
     e.preventDefault();
     const frame = now(),
       v = values[item.id];
     pick(item, span && !(span[0] <= frame && frame < span[1]) ? span[0] : undefined);
-    if (v.locked || (!span && (e.ctrlKey || e.metaKey))) return;
+    if (blocked || v.locked || (!span && (e.ctrlKey || e.metaKey))) return;
     const rect = overlay.getBoundingClientRect(),
       ratio = W / rect.width;
     const at = item.kind === "audio" ? { x: 0, y: 0 } : pose(item, now());
@@ -1353,10 +1355,10 @@ export function setupLayers({
     fit();
   }
   function block(value: boolean) {
-    const next = !!(value || saving);
+    const next = !!(value || reviewing || saving);
     if (next !== blocked) {
       blocked = next;
-      $("layer-list").inert = lanes.inert = blocked;
+      $("layer-list").inert = lanes.inert = blocked && !reviewing;
       for (const item of items) toggles(item.eye, item.lock, values[item.id], item.name);
       panel();
       paint();
@@ -1368,6 +1370,7 @@ export function setupLayers({
     panel();
   }
   function status(s: Status) {
+    reviewing = readOnly(s);
     if (!s.version || s.layerError) return;
     if (saving || s.version !== version || s.layerRevision === revision) return;
     if (dirty() || drag) stale();
@@ -1513,7 +1516,7 @@ export function setupLayers({
     },
     recall(id: string) {
       const item = items.find((x) => x.id === id);
-      if (blocked || !item) return false;
+      if ((blocked && !reviewing) || !item) return false;
       pick(item);
       return true;
     },

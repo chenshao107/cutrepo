@@ -190,6 +190,47 @@ def browser_check(page, url, root):
     print('PASS point, cue, frozen anchor, markers, edit, range, handoff, live resolve and resume')
 
 
+def check_preview_controls(page, url, root, port):
+    page.goto(url)
+    page.wait_for_function("video.readyState >= 2 && !document.querySelector('#preview-mode').disabled")
+    initial = page.request.get(url+'status').json()
+    page.select_option('#preview-mode', 'manual')
+    page.wait_for_function("async () => (await (await fetch('./status')).json()).preview.mode === 'manual'")
+    subprocess.check_call([sys.executable, '-m', 'cutrepo', 'preview', 'pause', root,
+                           '--port', port, '--seconds', '60'])
+    page.wait_for_selector('#preview-resume:visible')
+    (root/'main.py').write_text(DEMO + "\nTITLE = 'Updated'\n")
+    (root/'timeline.json').write_text('{"fps":12,"frames":72,"segments":[[24,60]]}')
+    page.wait_for_function("document.querySelector('#status').textContent.includes('旧版')")
+    assert page.is_disabled('#project-export')
+    assert page.is_disabled('#split')
+    assert page.request.post(url+'export',data=dict(version=initial['version'],
+                             revision=initial['layerRevision'])).status == 409
+    page.click('#play')
+    page.wait_for_function('!video.paused')
+    page.click('#play')
+    page.click('.layer-row[data-layer=base]')
+    page.keyboard.press('m')
+    page.fill('#text', '旧版反馈')
+    page.keyboard.press('Control+Enter')
+    page.wait_for_function("document.querySelector('#count').textContent === '5'")
+    note = feedback.pending(root/'.review')[-1]
+    assert note['object'] == 'base' and note['version'] == initial['version']
+    assert abs(note['build_time']-note['time']) < .01
+    page.click('#preview-refresh')
+    page.wait_for_function("document.querySelector('#title').textContent === 'Updated' && video.duration === 3")
+    assert page.is_visible('#preview-resume')
+    page.click('#preview-resume')
+    page.wait_for_selector('#preview-resume', state='hidden')
+    assert page.input_value('#preview-mode') == 'manual'
+    (root/'main.py').write_text(DEMO + "\nTITLE = 'Auto'\n")
+    page.wait_for_function("document.querySelector('#status').textContent.includes('旧版')")
+    page.select_option('#preview-mode', 'auto')
+    page.wait_for_function("document.querySelector('#title').textContent === 'Auto'")
+    assert page.is_enabled('#project-export')
+    print('PASS manual and auto modes, CLI pause, frozen feedback, stale write guard and one-shot refresh')
+
+
 if __name__ == '__main__':
     from playwright.sync_api import sync_playwright
     with TemporaryDirectory() as folder, sync_playwright() as pw:
@@ -211,6 +252,7 @@ if __name__ == '__main__':
             url = subprocess.check_output([*cli,'open','--port',port,folder],text=True,env=env).strip()
             browser = pw.chromium.launch(executable_path=os.getenv('CUTREPO_CHROMIUM'))
             browser_check(browser.new_page(viewport=dict(width=1536,height=980)),url,root)
+            check_preview_controls(browser.new_page(),url,root,port)
             browser.close()
         finally:
             proc.terminate()

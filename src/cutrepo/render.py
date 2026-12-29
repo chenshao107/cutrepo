@@ -1,10 +1,26 @@
 """Run each build in its own process to reset imports and release media readers."""
 import argparse
 import json
+import sys
 from pathlib import Path
 from . import ui, documents, audio as sound
 from .runtime import build
 from .incremental import Preview, plate_key
+
+
+def _watch_imports():
+    # The interactive renderer is a one-shot subprocess. Capture local Python
+    # modules before their code runs, including helpers outside the root folder.
+    prefix = str(Path.cwd()) + '/'
+
+    def record(event, args):
+        if event != 'exec':
+            return
+        name = args[0].co_filename
+        if name.endswith('.py') and name.startswith(prefix):
+            documents.track_file(Path(name))
+
+    sys.addaudithook(record)
 
 
 def render():
@@ -26,8 +42,20 @@ def render():
     if args.interactive and not args.preview:
         parser.error('--interactive requires --preview')
     with documents.track_inputs() as inputs:
+        if args.interactive:
+            _watch_imports()
         try:
             run(args, parser)
+        except ModuleNotFoundError as exc:
+            if exc.name and all(part.isidentifier() for part in exc.name.split('.')):
+                missing = Path(*exc.name.split('.'))
+                documents.watch(missing.with_suffix('.py'))
+                documents.watch(missing/'__init__.py')
+            raise
+        except SyntaxError as exc:
+            if exc.filename:
+                documents.watch(exc.filename)
+            raise
         finally:
             if args.interactive and inputs:
                 args.output.with_suffix('.inputs.json').write_text(json.dumps(inputs))

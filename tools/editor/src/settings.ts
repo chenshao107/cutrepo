@@ -1,3 +1,4 @@
+import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import type { ProjectSettings, ReadyStatus } from "./model";
 
@@ -22,7 +23,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
 
   function refresh() {
     if (!current) return;
-    const blocked = pending || current.busy || !!current.error || otherDraft();
+    const blocked = pending || readOnly(current) || otherDraft();
     const stale = dirty && base !== version(current);
     save.disabled = blocked || !dirty || stale;
     $("project-discard", "button").disabled = !dirty || pending;

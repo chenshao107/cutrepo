@@ -161,6 +161,7 @@ export interface LayerState {
   layerValues: Record<string, WireStyle | AudioStyle>;
 }
 interface Progress {
+  preview: { mode: "auto" | "manual"; paused: boolean; remaining: number; stale: boolean };
   busy: boolean;
   error: string | null;
   notes: Feedback[];

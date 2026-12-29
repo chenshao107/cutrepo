@@ -9,7 +9,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from . import feedback
-from .history import History
+from .history import History, ts_footage
 from .scene import Conflict, Store, digest
 
 
@@ -87,7 +87,8 @@ class Checkpoints:
                         raise ValueError(f'无效工程文件 {relative}')
                     files[str(relative)] = path
         ignored = self.history.ignored(files)
-        return {name: path.read_bytes() for name, path in files.items() if name not in ignored}
+        return {name: path.read_bytes() for name, path in files.items()
+                if name not in ignored and not ts_footage(path)}
 
     @staticmethod
     def revision(files):
@@ -134,7 +135,8 @@ class Checkpoints:
             raw = self._blob(sha).read_bytes()
             if digest(raw) != sha:
                 raise ValueError('旧检查点内容损坏')
-            files[name] = raw
+            if not ts_footage(Path(name), raw):
+                files[name] = raw
         return files
 
     def _capture(self, label, files, notes):

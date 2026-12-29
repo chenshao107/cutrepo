@@ -789,8 +789,8 @@ cutrepo checkpoint restore <检查点ID> --against <上一步返回的against>
 
 - 正式版本取当前分支可达提交。检查点是保存在 `refs/cutrepo/checkpoints` 下的本地 Git 提交，使用独立暂存区。创建和恢复均不切换分支或改写人工暂存。恢复后受管文件的变化留在工作区。普通 push 和 clone 不保证带上检查点，迁移时保留完整仓库或显式同步此引用。
 - 原 `.cutrepo/checkpoints/` 仍能读。运行 `cutrepo checkpoint migrate` 将旧版导入 Git，保留反馈、时间、原 ID 和原始存档，重复执行会跳过已迁移版本。
-- 受管范围包含工程内 Python、HTML、CSS、SVG、JS、TS、GLSL、ASS、SRT、VTT 文件，scene.json、assets.lock、旧版工程状态和 stickers 下的导入 PNG。跳过 Git 忽略的未跟踪文件、嵌套仓库、隐藏目录、虚拟环境、依赖、analysis、output、build、dist、xdg、config。请将每个作品放在独立目录中。
-- 不复制视频、音频、其他原件和工程外引用，不回滚反馈队列。请独立保管素材和环境。检查点只恢复文件内容，无法撤销脚本在外部产生的操作。
+- 受管范围包含工程内 Python、HTML、CSS、SVG、JS、TypeScript、GLSL、ASS、SRT、VTT 文件，scene.json、assets.lock、旧版工程状态和 stickers 下的导入 PNG。跳过 Git 忽略的未跟踪文件、嵌套仓库、隐藏目录、虚拟环境、依赖、analysis、output、build、dist、xdg、config。请将每个作品放在独立目录中。
+- 检查点会按文件头区分同名后缀的 TypeScript 和 MPEG-TS 录播。请把原片存到独立素材库，工程内的录播目录应加入 .gitignore。检查点不复制视频、音频、其他原件和工程外引用，不回滚反馈队列。请独立保管素材和环境。检查点只恢复文件内容，无法撤销脚本在外部产生的操作。
 
 ### 对比单帧与对象属性
 

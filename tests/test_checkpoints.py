@@ -106,11 +106,31 @@ class CheckpointTest(unittest.TestCase):
         self.assertFalse((self.root/'a b.py').exists())
         self.assertEqual(git('rev-parse','HEAD'), before[0])
 
+    def test_ts_footage_is_shared_and_typescript_is_restored(self):
+        from cutrepo.comparison import _media
+        stream = self.root/'raw.ts'
+        script = self.root/'effect.ts'
+        packet = b'\x47' + bytes(187)
+        stream.write_bytes(packet * 8)
+        script.write_text("const scale = 2")
+        key = self.cp.run('create', label='old')['id']
+        self.assertEqual(list(_media(self.root)), [Path('raw.ts')])
+        self.assertEqual(set(self.cp._read(key)), {'effect.ts', 'main.py'})
+        stream.write_bytes(packet * 100)
+        script.write_text("const scale = 3")
+        diff = self.cp.run('diff', id=key)
+        self.assertEqual(diff['changes'], {'effect.ts': '修改'})
+        self.cp.run('restore', id=key, against=diff['against'])
+        self.assertEqual(script.read_text(), "const scale = 2")
+        self.assertEqual(stream.read_bytes(), packet * 100)
+
     def test_no_parent_writes(self):
         subprocess.run(['git', 'init', '-q', self.root], check=True)
         child = self.root/'nested'
         child.mkdir()
         (child/'main.py').write_text('child')
+        (self.root/'.gitignore').write_text('nested/private.py\n')
+        (child/'private.py').write_text('secret')
         cp = Checkpoints(child)
         key = cp.run('create', label='inner')['id']
         self.assertFalse((child/'.git').exists())

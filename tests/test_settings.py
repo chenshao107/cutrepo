@@ -111,6 +111,10 @@ def browser_check(page, url, root):
     page.wait_for_function("document.querySelector('#delivery-file').textContent.includes('(2)')")
     assert page.evaluate('video.src') == src
     page.click('#checkpoints summary')
+    page.click('#checkpoint-git')
+    page.wait_for_function("document.querySelector('#checkpoint-git-status').textContent.includes('已发送')")
+    assert (root/'code.args').read_text().splitlines() == [
+        str(root), '--goto', str(root/'.review/open.cutrepo-scm')+':1:1']
     page.fill('#checkpoint-label', 'test')
     page.click('#checkpoint-create')
     page.wait_for_function("document.querySelector('#checkpoint-list').value !== ''")
@@ -148,6 +152,12 @@ if __name__ == '__main__':
             port = str(sock.getsockname()[1])
         cli = [sys.executable, '-m', 'cutrepo']
         env = dict(os.environ, XDG_CONFIG_HOME=str(root/'config'), XDG_DATA_HOME=str(root/'xdg'))
+        # Exercise the real HTTP and CLI path without ever opening a user window.
+        receiver = root/'code'
+        receiver.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$1/code.args"\n')
+        receiver.chmod(0o700)
+        env['PATH'] = str(root) + os.pathsep + env['PATH']
+        env.pop('VSCODE_IPC_HOOK_CLI', None)
         proc = subprocess.Popen([*cli, 'serve','--port',port], cwd=root, env=env)
         try:
             for _ in range(70):

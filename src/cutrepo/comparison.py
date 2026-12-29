@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
 
 from .checkpoints import Checkpoints, SKIP
+from .history import ts_footage
 from .scene import Conflict, digest
 from .worker import terminate
 
@@ -26,10 +27,10 @@ def _media(root):
                    and not (Path(folder)/d/'.git').exists()]
         for name in files:
             path = Path(folder) / name
-            if (not name.startswith('.') and path.suffix.lower() in MEDIA
-                    and not path.is_symlink() and path.is_file()):
+            if (not name.startswith('.') and not path.is_symlink() and path.is_file()
+                    and (path.suffix.lower() in MEDIA or ts_footage(path))):
                 rel = path.relative_to(root)
-                if rel.parent != Path('stickers'):
+                if rel.parent != Path('stickers') or rel.suffix.lower() != '.png':
                     yield rel
 
 

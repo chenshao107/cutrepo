@@ -16,6 +16,21 @@ IGNORE = Path(__file__).parent / 'templates' / 'project.gitignore'
 OID = re.compile(r'(?:[a-f0-9]{40}|[a-f0-9]{64})')
 
 
+def ts_footage(path, content=None):
+    """Distinguish MPEG-TS footage from TypeScript using only the first 8 KiB."""
+    if path.suffix.lower() != '.ts':
+        return False
+    if content is None:
+        with path.open('rb') as stream:
+            content = stream.read(8192)
+    prefix = content[:8192]
+    # NULs or repeating 0x47 packet sync bytes (TS, M2TS and 204-byte packets).
+    return b'\0' in prefix or any(
+        prefix[start:start+3*stride:stride] == b'\x47' * 3
+        for start, stride in ((0, 188), (4, 192), (0, 204))
+    )
+
+
 def _git(root, *args, data=b'', index=None, allow=()):
     # A parent shell (including a Git hook) can point Git at another repository.
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
@@ -78,7 +93,13 @@ class History:
         if not names or not self.ensure():
             return set()
         paths = b''.join(os.fsencode('./'+n) + b'\0' for n in names)
-        raw = self.git('check-ignore', '-z', '--stdin', data=paths, allow=(1,))
+        # A private checkpoint repo has no parent index or ancestor .gitignore.
+        # Ask the actual worktree when available, including its tracked exceptions.
+        args = ('check-ignore', '-z', '--stdin')
+        if self.private.exists() and _git(self.root, 'rev-parse', '--show-toplevel', allow=(128,)).strip():
+            raw = _git(self.root, *args, data=paths, allow=(1,))
+        else:
+            raw = self.git(*args, data=paths, allow=(1,))
         return {os.fsdecode(n).removeprefix('./') for n in raw.split(b'\0') if n}
 
     def tip(self, ref):
@@ -157,6 +178,7 @@ class History:
             algo = hashlib.sha1 if len(oid) == 40 else hashlib.sha256
             if algo(b'blob %d\0' % size + content).hexdigest().encode() != oid:
                 raise ValueError('Git 对象损坏')
-            files[name] = content
+            if not ts_footage(Path(name), content):
+                files[name] = content
             pos += size + 1
         return files

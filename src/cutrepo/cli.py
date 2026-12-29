@@ -145,6 +145,18 @@ def main():
             action.add_argument('names', nargs='*', help='默认检查全部素材')
             action.add_argument('--search', action='append', type=Path, default=[],
                                 help='递归查找并修复清单，可多次指定')
+    checkpoint = commands.add_parser('checkpoint', help='创建、核对和恢复工程检查点')
+    actions = checkpoint.add_subparsers(dest='action', required=True)
+    for name in ('create', 'list', 'diff', 'restore'):
+        action = actions.add_parser(name)
+        action.add_argument('--project', default='.', type=Path)
+        if name == 'create':
+            action.add_argument('label')
+            action.add_argument('--note', dest='notes', action='append', help='关联反馈 ID，默认全部待处理反馈')
+        if name in ('diff', 'restore'):
+            action.add_argument('id')
+        if name == 'restore':
+            action.add_argument('--against', required=True, help='上次 diff 返回的工程版本')
     notes = commands.add_parser('notes', help='读取或归档工程的审片反馈')
     actions = notes.add_subparsers(dest='action', required=True)
     for name in ('list', 'resolve'):
@@ -154,6 +166,12 @@ def main():
             action.add_argument('ids', nargs='+', help='已完成的反馈 ID')
     args = parser.parse_args()
     try:
+        if args.command == 'checkpoint':
+            from .checkpoints import Checkpoints
+            options = {k: v for k, v in vars(args).items() if k in ('label', 'notes', 'id', 'against')}
+            result = Checkpoints(args.project).run(args.action, **options)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return
         if args.command == 'assets':
             from .assets import Assets
             items = Assets(args.project)

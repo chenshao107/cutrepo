@@ -563,3 +563,9 @@ header { min-height: 64px; height: auto; flex-wrap: wrap; padding-block: 9px; }
   header #status { order: 2; width: 100%; margin-left: 0; }
   #preview-tools { margin-left: auto; }
 }
+#checkpoints { border-top: 1px solid var(--line); padding: 10px 0; }
+#checkpoints summary { cursor: pointer; }
+#checkpoints small { display: block; margin: 8px 0; color: #adb6c7; }
+#checkpoints select, #checkpoint-label { min-width: 0; width: 100%; padding: 5px; }
+#checkpoints button { flex-shrink: 0; }
+#checkpoint-info { white-space: pre-wrap; margin: 8px 0; max-height: 160px; overflow: auto; }

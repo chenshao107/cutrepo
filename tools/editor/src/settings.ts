@@ -1,3 +1,4 @@
+import { setupCheckpoints } from "./checkpoints";
 import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import type { ProjectSettings, ReadyStatus } from "./model";
@@ -14,6 +15,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
   let base = "";
   let dirty = false;
   let pending = false;
+  setupCheckpoints(() => dirty || pending || otherDraft());
   const version = (s: ReadyStatus) => s.version + "/" + s.layerRevision;
 
   $("project-open").onclick = () => {

@@ -587,6 +587,20 @@
               <button type="button" class="primary right" id="project-export">导出成片</button>
             </div>
           </form>
+          <details id="checkpoints">
+            <summary>工程检查点</summary>
+            <small>仅保存已落盘的创作文件和导入贴图。原片、输出和审片记录保留在原处。</small>
+            <div class="row">
+              <input id="checkpoint-label" placeholder="版本名称" aria-label="版本名称" maxlength="160">
+              <button id="checkpoint-create">创建</button>
+            </div>
+            <select id="checkpoint-list" aria-label="选择检查点"></select>
+            <div id="checkpoint-info" role="status"></div>
+            <div class="row">
+              <button id="checkpoint-refresh">核对差异</button>
+              <button id="checkpoint-restore" disabled>恢复此版本</button>
+            </div>
+          </details>
           <div id="project-info" role="status"></div>
           <div id="delivery-state" role="status"></div>
           <a id="delivery-file" href="./export" download hidden></a>

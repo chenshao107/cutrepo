@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         if not management:
             if not self.resolve():
                 return
-            if self.path not in EDIT_ROUTES | {'/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
+            if self.path not in EDIT_ROUTES | {'/checkpoint', '/preview', '/state', '/note', '/delete', '/frame', '/motion', '/text', '/source', '/audio'}:
                 return self.send_error(404)
             status = self.session.status
         try:
@@ -201,6 +201,13 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if management:
                 return self.manage(data)
+            if self.path == '/checkpoint':
+                from .checkpoints import Checkpoints
+                with self.session.lock:
+                    if data['action'] == 'restore' and (status['busy'] or status.get('delivery', {}).get('busy')):
+                        raise scene.Conflict('渲染期间不能恢复工程')
+                    result = Checkpoints(self.session.store.root).run(**data)
+                return self.reply(result)
             if self.path == '/preview':
                 return self.reply(self.session.configure_preview(data['action'], data.get('seconds', 600)))
             if self.path == '/audio':
@@ -249,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
                     except scene.Conflict:
                         raise
                     except ValueError as exc:
-                        if self.path in ('/settings', '/defaults', '/export'):
+                        if self.path in ('/settings', '/defaults', '/export', '/groups'):
                             return self.reply({'error': str(exc)}, code=422)
                         raise
                 return self.reply(result)

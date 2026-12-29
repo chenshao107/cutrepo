@@ -768,3 +768,20 @@ with ui.group_object("sales_fx", "弹幕放大镜"):
 ```
 
 在网页「图层与音频」里可新建、折叠或复制组，应用组变换和整组隐藏。组内仍按全局 z 合成，成员可以独立编辑。Python 对应 `p.group("fx", "提示", ["arrow", "ding"])`（仅未编组成员）、`p.transform_group("sales_fx", dx=-10, scale=1.1, frames=2)`、`p.duplicate("sales_fx")` 和 `p.save()`。缩放以可视成员中心点的平均位置为中心，一次性写回成员变换。整组隐藏同时关闭声音，重新显示时保留原有单项状态。组内有锁定对象时不能整体变换，时间依据不同只能调空间和显隐。当前为单层编组，脚本定义的组在脚本中解除，网页或 Python 新建的组可用 `p.ungroup(id)`。参数分栏仍用 ui.group。
+
+### 批量改稿与恢复
+
+在网页「工程设置 / 导出 → 工程检查点」创建版本、核对差异或恢复。也可在作品目录执行下列命令，支持 `--project 目录`，无需启动预览或加载作品脚本。
+
+```bash
+cutrepo checkpoint create "修改弹幕放大镜前"
+cutrepo checkpoint list
+cutrepo checkpoint diff <检查点ID>
+cutrepo checkpoint restore <检查点ID> --against <上一步返回的against>
+```
+
+创建时默认关联当前待处理反馈，可重复传 `--note ID` 精确指定。差异以检查点为基准，显示当前新增、删除和修改的文件，并列出 scene.json 中能识别的对象和设置变化。任意脚本的影响范围仍需人工核对。满意就保留当前文件。恢复会先为当前文件自动创建备份，再整批恢复，包括移除检查点之后新增的受管文件。版本有变化时需重新核对。恢复期间请暂停其他写入，命令行恢复前请等导出完成。修改前先保存 VS Code 和网页草稿。
+
+- 检查点在作品的 `.cutrepo/checkpoints/`，按文件内容去重。迁移时一并复制。引擎 Git 不收录这些文件。
+- 受管范围包含工程内 Python、HTML、CSS、SVG、JS、TS、GLSL、ASS、SRT、VTT 文件，scene.json、assets.lock、旧版工程状态和 stickers 下的导入 PNG。跳过隐藏目录、虚拟环境、依赖、analysis、output、build、dist、xdg、config。请将每个作品放在独立目录中。
+- 不复制视频、音频、其他原件和工程外引用，不回滚反馈队列。请独立保管素材和环境。检查点只恢复文件内容，无法撤销脚本在外部产生的操作。

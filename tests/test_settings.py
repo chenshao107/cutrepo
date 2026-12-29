@@ -110,6 +110,19 @@ def browser_check(page, url, root):
     page.click('#project-export')
     page.wait_for_function("document.querySelector('#delivery-file').textContent.includes('(2)')")
     assert page.evaluate('video.src') == src
+    page.click('#checkpoints summary')
+    page.fill('#checkpoint-label', 'test')
+    page.click('#checkpoint-create')
+    page.wait_for_function("document.querySelector('#checkpoint-list').value !== ''")
+    extra = root/'extra.svg'
+    extra.write_text('<svg/>')
+    page.click('#checkpoint-refresh')
+    page.wait_for_function("document.querySelector('#checkpoint-info').textContent.includes('extra.svg')")
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.click('#checkpoint-restore')
+    page.wait_for_function("document.querySelector('#checkpoint-info').textContent.includes('已恢复')")
+    assert not extra.exists()
+    assert (root/'output/master.mkv').is_file()
     assert not errors, errors
     print('PASS settings, preview, defaults, export and download')
 

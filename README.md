@@ -773,7 +773,7 @@ with ui.group_object("sales_fx", "弹幕放大镜"):
 
 新建作品需要 Linux Git，建议 2.34 以上。`cutrepo init` 和网页新建会初始化独立仓库，生成 .gitignore 并提交初始模板。所有提交只保存在本地。已有作品在第一次创建检查点时启用 Git，已有独立仓库直接复用。上层仓库管理的子目录使用作品内的 `.cutrepo/history.git`，避免修改上层仓库。上层已忽略的目录和独立旧工程会初始化本地仓库，默认忽略规则放在 .git/info/exclude，保留原 .gitignore。
 
-在网页「工程设置 / 导出 → 工程检查点」创建版本、核对差异或恢复。也可在作品目录执行下列命令，支持 `--project 目录`，无需启动预览或加载作品脚本。
+在网页「工程设置 / 导出 → 版本历史与检查点」创建版本、核对差异或恢复。也可在作品目录执行下列命令，支持 `--project 目录`，无需启动预览或加载作品脚本。
 
 ```bash
 cutrepo checkpoint create "修改弹幕放大镜前"
@@ -789,3 +789,16 @@ cutrepo checkpoint restore <检查点ID> --against <上一步返回的against>
 - 原 `.cutrepo/checkpoints/` 仍能读。运行 `cutrepo checkpoint migrate` 将旧版导入 Git，保留反馈、时间、原 ID 和原始存档，重复执行会跳过已迁移版本。
 - 受管范围包含工程内 Python、HTML、CSS、SVG、JS、TS、GLSL、ASS、SRT、VTT 文件，scene.json、assets.lock、旧版工程状态和 stickers 下的导入 PNG。跳过 Git 忽略的未跟踪文件、嵌套仓库、隐藏目录、虚拟环境、依赖、analysis、output、build、dist、xdg、config。请将每个作品放在独立目录中。
 - 不复制视频、音频、其他原件和工程外引用，不回滚反馈队列。请独立保管素材和环境。检查点只恢复文件内容，无法撤销脚本在外部产生的操作。
+
+### 对比单帧与对象属性
+
+选历史版本 A，播放头停在要看的位置，点「对比画面」。B 默认使用已落盘的工程，也可以选择第二个历史版本。可左右并排、滑动分割或交替查看，修改秒数后点「重新取帧」。两个版本分别按各自帧率定位同一成片时间，较短的版本会提示已经结束。对象按稳定 ID 关联，列出新增、删除、时间、位置、显隐、音量等实际属性变化。文字源码只标记内容变化。任意 Python 的内部逻辑不保证能反映在属性中。
+
+仅显式对比会执行两个版本的 Python，请只使用可信工程与提交。对比将受管文件从 Git 和磁盘取到作品同级的临时目录，使用当前环境和共享的原始媒体，独立进程渲染各一帧后清理。无需切换分支或写入 Git 工作树登记。临时目录不提供安全隔离。工程外相对引用仍需存在，未登记的素材按当前文件读取。未纳入检查点范围的自定义数据依赖可能导致历史版本无法重现。对比图最高 1600 × 900。
+
+```bash
+cutrepo checkpoint compare <版本ID> --time 12.5 --output output/比较
+cutrepo checkpoint compare <版本A> --other <版本B> --time 12.5 --output output/两版
+```
+
+命令输出属性变化和两张 PNG 的路径。请选择尚不存在的输出目录。

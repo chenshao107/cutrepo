@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote, urlsplit
 from PIL import Image
 
 from .richtext import browser
-from .documents import track_file, validate_source
+from .documents import track_file, validate_source, local_path
 
 
 _ORIGIN = 'https://cutrepo.invalid'
@@ -52,7 +52,7 @@ def asset(root, url):
     parsed = urlsplit(url)
     if (parsed.scheme, parsed.netloc) != ('https', 'cutrepo.invalid'):
         return None
-    path = (root / unquote(parsed.path).lstrip('/')).resolve()
+    path = local_path(root / unquote(parsed.path).lstrip('/'))
     if not path.is_relative_to(root/'assets') or path.suffix.lower() not in _TYPES:
         return None
     return path if path.is_file() else None

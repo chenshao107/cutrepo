@@ -1,6 +1,7 @@
+import { setupComparison, type Comparison } from "./compare";
 import { $, errorMessage } from "./dom";
 
-interface Snapshot { id: string; label: string; time: string; notes: string[] }
+interface Snapshot { kind: "checkpoint" | "commit" | "legacy"; id: string; label: string; time: string; notes: string[] }
 interface Diff { against: string; changes: Record<string, string>; objects: string[] }
 
 export function setupCheckpoints(hasDraft: () => boolean) {
@@ -11,16 +12,23 @@ export function setupCheckpoints(hasDraft: () => boolean) {
   const label = $("checkpoint-label", "input");
   let against = "";
 
-  async function request<T>(action: string, options: Record<string, string> = {}): Promise<T> {
+  async function request<T>(action: string, options: Record<string, string | number> = {}): Promise<T> {
     const response = await fetch("./checkpoint", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, ...options }),
     });
     if (response.status === 409) throw Error("工程已改变或正在渲染，请稍后重新核对。");
-    if (!response.ok) throw Error("检查点操作失败，请检查文件和路径。");
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw Error(result?.error || "检查点操作失败，请检查文件和路径。");
+    }
     return response.json();
   }
+
+  setupComparison(pick, hasDraft, (time, other) => request<Comparison>("compare", {
+    id: pick.value, time, ...(other ? { other } : {}),
+  }));
 
   async function run(task: () => Promise<void>) {
     if (section.inert) return;
@@ -48,30 +56,33 @@ export function setupCheckpoints(hasDraft: () => boolean) {
     restore.disabled = !files.length;
   }
 
-  async function load() {
+  async function load(selected?: string) {
     const list = await request<Snapshot[]>("list");
+    const kinds = { commit: "提交", checkpoint: "检查点", legacy: "旧版" };
     pick.replaceChildren(...list.map((v) => new Option(
-      new Date(v.time).toLocaleString() + " · " + v.label + (v.notes.length ? " · " + v.notes.length + " 条反馈" : ""),
+      kinds[v.kind] + " · " + v.label + " · " + new Date(v.time).toLocaleString() + " · " + v.id.slice(0, 8) + (v.notes.length ? " · " + v.notes.length + " 条反馈" : ""),
       v.id,
     )));
+    if (selected && list.some((v) => v.id === selected)) pick.value = selected;
+    $("checkpoint-compare", "button").disabled = !pick.value;
     await diff();
   }
 
-  section.ontoggle = () => { if (section.open) void run(load); };
+  section.ontoggle = () => { if (section.open) void run(() => load()); };
   pick.onchange = () => run(diff);
-  $("checkpoint-refresh").onclick = () => run(diff);
+  $("checkpoint-refresh").onclick = () => run(() => load(pick.value));
   $("checkpoint-create").onclick = () => run(async () => {
     if (hasDraft()) throw Error("请先应用或撤销草稿。");
-    await request("create", { label: label.value.trim() || "手动保存" });
+    const saved = await request<Snapshot>("create", { label: label.value.trim() || "手动保存" });
     label.value = "";
-    await load();
+    await load(saved.id);
   });
   restore.onclick = () => {
     if (!confirm("恢复整个工程？将先备份当前版本，并移除上面列出的新增文件。")) return;
     void run(async () => {
       if (hasDraft()) throw Error("请先应用或撤销草稿。");
       const result = await request<{ backup: string }>("restore", { id: pick.value, against });
-      await load();
+      await load(pick.value);
       info.textContent = "已恢复。恢复前的版本已备份为 " + result.backup;
       restore.disabled = true;
     });

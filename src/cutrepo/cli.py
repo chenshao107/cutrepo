@@ -147,13 +147,17 @@ def main():
                                 help='递归查找并修复清单，可多次指定')
     checkpoint = commands.add_parser('checkpoint', help='创建、核对和恢复工程检查点')
     actions = checkpoint.add_subparsers(dest='action', required=True)
-    for name in ('create', 'list', 'diff', 'restore', 'migrate'):
+    for name in ('create', 'list', 'diff', 'restore', 'migrate', 'compare'):
         action = actions.add_parser(name)
         action.add_argument('--project', default='.', type=Path)
         if name == 'create':
             action.add_argument('label')
             action.add_argument('--note', dest='notes', action='append', help='关联反馈 ID，默认全部待处理反馈')
-        if name in ('diff', 'restore'):
+        if name == 'compare':
+            action.add_argument('--time', type=float, required=True, help='成片时间，单位为秒')
+            action.add_argument('--other', help='另一版本 ID，默认与当前磁盘内容对比')
+            action.add_argument('--output', type=Path, required=True, help='存放 A/B 帧的新目录')
+        if name in ('diff', 'restore', 'compare'):
             action.add_argument('id')
         if name == 'restore':
             action.add_argument('--against', required=True, help='上次 diff 返回的工程版本')
@@ -168,6 +172,20 @@ def main():
     try:
         if args.command == 'checkpoint':
             from .checkpoints import Checkpoints
+            if args.action == 'compare':
+                from .comparison import compare
+                import base64
+                result = compare(args.project, id=args.id, time=args.time, other=args.other)
+                dest = args.output.expanduser()
+                dest.mkdir(parents=True, exist_ok=False)
+                for side in ('left', 'right'):
+                    image = result[side].pop('image', None)
+                    if image:
+                        path = dest/(side+'.png')
+                        path.write_bytes(base64.b64decode(image.split(',', 1)[1]))
+                        result[side]['file'] = str(path)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return int(any('error' in result[k] for k in ('left', 'right')))
             options = {k: v for k, v in vars(args).items() if k in ('label', 'notes', 'id', 'against')}
             result = Checkpoints(args.project).run(args.action, **options)
             print(json.dumps(result, ensure_ascii=False, indent=2))

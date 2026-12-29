@@ -590,18 +590,20 @@
             </div>
           </form>
           <details id="checkpoints">
-            <summary>工程检查点</summary>
+            <summary>版本历史与检查点</summary>
             <small>仅保存已落盘的创作文件和导入贴图。原片、输出和审片记录保留在原处。</small>
             <div class="row">
               <input id="checkpoint-label" placeholder="版本名称" aria-label="版本名称" maxlength="160">
               <button id="checkpoint-create">创建</button>
             </div>
-            <select id="checkpoint-list" aria-label="选择检查点"></select>
+            <select id="checkpoint-list" aria-label="选择历史版本"></select>
             <div id="checkpoint-info" role="status"></div>
             <div class="row">
-              <button id="checkpoint-refresh">核对差异</button>
+              <button id="checkpoint-refresh">刷新历史</button>
+              <button id="checkpoint-compare" class="primary" disabled>对比画面</button>
               <button id="checkpoint-restore" disabled>恢复此版本</button>
             </div>
+            <small>对比会执行两个版本的 Python。仅在可信工程中使用。</small>
           </details>
           <div id="project-info" role="status"></div>
           <div id="delivery-state" role="status"></div>
@@ -647,5 +649,34 @@
       <div id="notes"></div>
     </aside>
   </main>
+  <dialog id="comparison" aria-labelledby="comparison-title">
+    <div class="row">
+      <h2 id="comparison-title">画面与对象对比</h2>
+      <button class="right" id="comparison-close">关闭</button>
+    </div>
+    <div class="compare-versions">
+      <div>A　<span id="comparison-version"></span></div>
+      <label>B　<select id="comparison-other" aria-label="对比版本"></select></label>
+    </div>
+    <div class="row">
+      <label>成片秒数 <input id="comparison-time" type="number" step="any" min="0" required></label>
+      <button id="comparison-render">重新取帧</button>
+      <div id="comparison-modes" class="row right" hidden>
+        <select id="comparison-mode" aria-label="对比模式">
+          <option value="pair">左右对比</option><option value="wipe">滑动分割</option>
+          <option value="flip">交替查看</option>
+        </select>
+        <input id="comparison-divider" aria-label="画面分割位置" type="range" value="50" hidden>
+        <button id="comparison-flip" hidden>切换</button>
+      </div>
+    </div>
+    <p id="comparison-message" class="muted" role="status"></p>
+    <div id="comparison-stage" hidden>
+      <span id="comparison-A"></span><span id="comparison-B"></span>
+      <img id="comparison-left" alt="历史画面 A"><img id="comparison-right" alt="对比画面 B">
+    </div>
+    <h3>对象变化</h3>
+    <div id="comparison-changes"></div>
+  </dialog>
   <script src="./editor.js"></script>
 </html>

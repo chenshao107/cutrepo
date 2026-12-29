@@ -67,8 +67,22 @@ def watch(path):
     return file
 
 
+# A comparison worker links original media into two disposable source trees.
+shared_root = None
+
+
+def local_path(path):
+    path = Path(path)
+    resolved = path.resolve()
+    if shared_root is not None and path.is_symlink():
+        local = path.parent.resolve() / path.name
+        if local.is_relative_to(Path.cwd()) and resolved == shared_root / local.relative_to(Path.cwd()):
+            return local
+    return resolved
+
+
 def project_file(path):
-    file = Path(path).resolve()
+    file = local_path(path)
     if not file.is_relative_to(Path.cwd()):
         raise ValueError(f'请选择工程内的文件 · {path}')
     track_file(file)

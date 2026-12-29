@@ -203,10 +203,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.manage(data)
             if self.path == '/checkpoint':
                 from .checkpoints import Checkpoints
-                with self.session.lock:
-                    if data['action'] == 'restore' and (status['busy'] or status.get('delivery', {}).get('busy')):
-                        raise scene.Conflict('渲染期间不能恢复工程')
-                    result = Checkpoints(self.session.store.root).run(**data)
+                try:
+                    if data['action'] == 'compare':
+                        from .comparison import compare
+                        data.pop('action')
+                        result = compare(self.session.store.root, **data)
+                    else:
+                        with self.session.lock:
+                            if data['action'] == 'restore' and (status['busy'] or status.get('delivery', {}).get('busy')):
+                                raise scene.Conflict('渲染期间不能恢复工程')
+                            result = Checkpoints(self.session.store.root).run(**data)
+                except (ValueError, OSError) as exc:
+                    return self.reply({'error': str(exc)}, code=409 if isinstance(exc, scene.Conflict) else 422)
                 return self.reply(result)
             if self.path == '/preview':
                 return self.reply(self.session.configure_preview(data['action'], data.get('seconds', 600)))

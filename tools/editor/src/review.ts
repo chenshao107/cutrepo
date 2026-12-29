@@ -213,7 +213,7 @@ $("loop", "button").onclick = () => {
   }
 };
 document.onkeydown = (e) => {
-  if (!(e.target instanceof Element) || e.target.closest(".source-editor")) return;
+  if (!(e.target instanceof Element) || e.target.closest(".source-editor, dialog")) return;
   if (layers.key(e)) return;
   if (e.target.matches("textarea,input,select") || e.ctrlKey || e.metaKey || e.altKey) return;
   const shortcuts: Record<string, () => void> = {

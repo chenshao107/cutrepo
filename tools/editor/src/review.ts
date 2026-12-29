@@ -56,7 +56,13 @@ const controls = setupControls({
   onPick: () => layers.clear(),
 });
 const layers = setupLayers({ video: v, seek, current: state, controls, changed: draw });
-const cuts = setupTimeline({ video: v, current: state, select, controls, layers });
+const cuts = setupTimeline({ video: v, current: state, select, controls, layers,
+  loopCut(t) {
+    if (!ready || !controls.canPlay()) return;
+    select(t - 1, t + 1);
+    setLoop(true);
+  },
+});
 const settings = setupSettings(
   () => { controls.clear(); layers.clear(); },
   () => controls.dirty() || layers.dirty() || cuts.hasDraft(),
@@ -204,14 +210,17 @@ $("markOut", "button").onclick = markOut;
 $("reset", "button").onclick = () => select(0, D);
 $("loop", "button").onclick = () => {
   if (!controls.canPlay()) return;
-  loop = !loop;
+  setLoop(!loop);
+};
+function setLoop(active: boolean) {
+  loop = active;
   $("loop", "button").setAttribute("aria-pressed", String(loop));
   $("loop", "button").title = loop ? "停止循环" : "循环选段";
   if (loop) {
     seek(a);
     layers.play();
   }
-};
+}
 document.onkeydown = (e) => {
   if (!(e.target instanceof Element) || e.target.closest(".source-editor, dialog")) return;
   if (layers.key(e)) return;
@@ -313,6 +322,7 @@ function load(s: ReadyStatus) {
   controls.load(m.controls || [], D, m.layers.length + (m.audio?.length ?? 0));
   layers.load(s);
   if (cuts.load(m, s.version)) {
+    setLoop(false);
     a = 0;
     b = D;
   }

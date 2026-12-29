@@ -8,6 +8,7 @@ type Command =
   | { op: "split"; start: number }
   | { op: "keep" | "remove" | "trim"; start: number; end: number }
   | { op: "move"; index: number }
+  | { op: "slip" | "roll"; delta: number }
   | { op: "duplicate" | "delete" | "reset" };
 
 // Ruler and player always refer to the last rendered cut. Stage source-frame
@@ -16,9 +17,10 @@ export function setupTimeline({
   video,
   current,
   select,
+  loopCut,
   controls,
   layers,
-}: Player & { select: (start: number, end: number) => void; controls: Controls; layers: Layers }) {
+}: Player & { select: (start: number, end: number) => void; loopCut: (time: number) => void; controls: Controls; layers: Layers }) {
   const strip = $("segments"),
     history: { cuts: Span[]; ids: string[]; bindings: Timeline["bindings"]; attachments: Attachments; index: number }[] = [];
   let source: Timeline,
@@ -82,6 +84,8 @@ export function setupTimeline({
     $("remove-clip", "button").disabled = blocked || cuts.length < 2;
     $("save-cut", "button").disabled = blocked || !changed;
     $("trim-fields", "fieldset").disabled = blocked;
+    $("roll", "button").disabled = index === cuts.length - 1;
+    $("loop-cut", "button").disabled = !synced || index === cuts.length - 1;
     $("cut-actions").hidden = !changed;
     $("discard-cut", "button").disabled = pending || saving;
     $("tools").inert = !!changed;
@@ -158,7 +162,7 @@ export function setupTimeline({
           command: { ...command, id: ids[index] },
         }),
       });
-      if (!res.ok) throw Error("片段操作失败，请核对工程版本和帧范围");
+      if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "片段操作失败，请核对工程版本和帧范围");
       const next: { timeline: Timeline; selected: string; attachments: Attachments } = await res.json();
       if (version !== base) return;
       history.push({ cuts, ids, bindings, attachments, index });
@@ -200,6 +204,9 @@ export function setupTimeline({
   $("duplicate", "button").onclick = () => change({ op: "duplicate" });
   $("duplicate-attached", "button").onclick = () => change({ op: "duplicate" }, true);
   $("remove-clip", "button").onclick = () => change({ op: "delete" });
+  for (const op of ["slip", "roll"] as const)
+    $(op, "button").onclick = () => change({ op, delta: $("cut-delta", "input").valueAsNumber });
+  $("loop-cut", "button").onclick = () => loopCut(frames(cuts.slice(0, index + 1)) / source.fps);
   $("cut-fields", "form").onsubmit = (e) => {
     e.preventDefault();
     change({

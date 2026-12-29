@@ -136,7 +136,7 @@ class Timeline:
                     bindings=self.bindings, clips=[{"id": k, "in": a, "out": b}
                            for k, (a, b) in zip(self.ids, self.segments)])
 
-    def edit(self, op, *, id=None, start=None, end=None, index=None):
+    def edit(self, op, *, id=None, start=None, end=None, index=None, delta=None):
         """Return a validated new timeline and focused clip ID. All times are frames."""
         rows = list(zip(self.ids, self.segments))
         links = dict(zip(self.ids, self.bindings))
@@ -173,14 +173,30 @@ class Timeline:
             if op == "move" and type(index) is int and 0 <= index < len(rows):
                 rows.insert(index, rows.pop(focus))
                 focus = index
-            elif op == "trim":
-                a, b = self.segments[focus]
-                for s in self.shots:
-                    if s['offset'] <= a < b <= s['end']:
-                        if not s['offset'] <= start < end <= s['end']:
+            elif op in ("trim", "slip", "roll"):
+                def trim(i, left, right):
+                    a, b = self.segments[i]
+                    if type(left) is not int or type(right) is not int or not 0 <= left < right <= self.frames:
+                        raise ValueError('可用素材不足或片段不足一帧')
+                    for s in self.shots:
+                        if s['offset'] <= a < b <= s['end'] and not s['offset'] <= left < right <= s['end']:
                             raise ValueError('修剪不能跨入其他镜头')
-                        break
-                rows[focus] = (id, [start, end])
+                    rows[i] = (self.ids[i], [left, right])
+
+                if op == "trim":
+                    trim(focus, start, end)
+                else:
+                    if type(delta) is not int or not delta:
+                        raise ValueError('请输入非零整数帧偏移')
+                    a, b = self.segments[focus]
+                    if op == 'slip':
+                        trim(focus, a + delta, b + delta)
+                    else:
+                        if focus + 1 >= len(rows):
+                            raise ValueError('请选择切点左侧的片段')
+                        c, d = self.segments[focus+1]
+                        trim(focus, a, b + delta)
+                        trim(focus+1, c + delta, d)
             elif op == "duplicate":
                 focus += 1
                 rows.insert(focus, (fresh(), self.segments[focus-1]))

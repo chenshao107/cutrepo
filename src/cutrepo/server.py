@@ -270,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                     except scene.Conflict:
                         raise
                     except ValueError as exc:
-                        if self.path in ('/settings', '/defaults', '/export', '/groups'):
+                        if self.path in ('/settings', '/defaults', '/export', '/groups', '/sequence'):
                             return self.reply({'error': str(exc)}, code=422)
                         raise
                 return self.reply(result)

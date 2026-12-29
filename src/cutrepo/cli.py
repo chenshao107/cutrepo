@@ -147,7 +147,7 @@ def main():
                                 help='递归查找并修复清单，可多次指定')
     checkpoint = commands.add_parser('checkpoint', help='创建、核对和恢复工程检查点')
     actions = checkpoint.add_subparsers(dest='action', required=True)
-    for name in ('create', 'list', 'diff', 'restore'):
+    for name in ('create', 'list', 'diff', 'restore', 'migrate'):
         action = actions.add_parser(name)
         action.add_argument('--project', default='.', type=Path)
         if name == 'create':

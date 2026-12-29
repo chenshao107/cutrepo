@@ -59,7 +59,10 @@ class CheckpointTest(unittest.TestCase):
         self.main.unlink()
         self.main.write_text('changed')
         diff = self.cp.run('diff', id=key)
-        next(self.cp.blobs.iterdir()).write_bytes(b'bad')
+        blob = self.cp.history.git('rev-parse', key+':main.py').decode().strip()
+        loose = self.root/'.git/objects'/blob[:2]/blob[2:]
+        loose.chmod(0o600)
+        loose.write_bytes(b'bad')
         with self.assertRaises(ValueError):
             self.cp.run('restore', id=key, against=diff['against'])
         self.assertEqual(self.main.read_text(), 'changed')
@@ -73,3 +76,68 @@ class CheckpointTest(unittest.TestCase):
         diff = run('diff', key)
         run('restore', key, '--against', diff['against'])
         self.assertEqual(len(run('list')), 2)
+
+    def test_git_isolation_and_commits(self):
+        from cutrepo.library import create
+        self.main.unlink()
+        create(self.root)
+        git = self.cp.history.git
+        self.assertEqual(git('status', '--porcelain'), b'')
+        original, = self.cp.run('list')
+        self.assertEqual(original['kind'], 'commit')
+        self.main.write_text('staged')
+        git('add', 'main.py')
+        self.main.write_text('draft')
+        (self.root/'a b.py').write_text('untracked')
+        (self.root/'movie.mp4').write_text('untracked')
+        (self.root/'.gitignore').write_text('ignore.py\n')
+        (self.root/'ignore.py').write_text('ignore')
+        state = lambda: (git('rev-parse', 'HEAD'), git('status', '--porcelain'), git('ls-files', '-s'))
+        before = state()
+        version = self.cp.run('create', label='draft')['id']
+        self.assertEqual(git('show', version+':main.py'), b'draft')
+        self.assertEqual(git('show', ':main.py'), b'staged')
+        self.assertEqual(set(self.cp._read(version)), {'main.py','a b.py'})
+        self.assertEqual(before, state())
+        self.assertFalse(self.cp.blobs.exists())
+        self.cp.run('restore', id=original['id'], against=self.cp.run('diff', id=original['id'])['against'])
+        self.assertEqual(git('show', ':main.py'), b'staged')
+        self.assertTrue((self.root/'ignore.py').exists())
+        self.assertFalse((self.root/'a b.py').exists())
+        self.assertEqual(git('rev-parse','HEAD'), before[0])
+
+    def test_no_parent_writes(self):
+        subprocess.run(['git', 'init', '-q', self.root], check=True)
+        child = self.root/'nested'
+        child.mkdir()
+        (child/'main.py').write_text('child')
+        cp = Checkpoints(child)
+        key = cp.run('create', label='inner')['id']
+        self.assertFalse((child/'.git').exists())
+        self.assertEqual(cp._read(key), {'main.py': b'child'})
+        self.assertEqual(self.cp.run('list'), [])
+        (self.root/'.gitignore').write_text('ignored/\n')
+        ignored = self.root/'ignored'
+        ignored.mkdir()
+        (ignored/'main.py').write_text('ok')
+        Checkpoints(ignored).run('create', label='inside')
+        self.assertTrue((ignored/'.git').is_dir())
+
+    def test_legacy_migration(self):
+        from cutrepo.scene import digest
+        cp = self.cp
+        cp.blobs.mkdir(parents=True)
+        cp.index.mkdir()
+        raw = self.main.read_bytes()
+        (cp.blobs/digest(raw)).write_bytes(raw)
+        manifest = json.dumps(dict(label='legacy', files={'main.py':digest(raw)},
+                                   time='2026-12-20T10:00:00+00:00', notes=['note'])).encode()
+        old = digest(manifest)[:24]
+        (cp.index/old).write_bytes(manifest)
+        self.assertEqual(cp.run('list')[0]['kind'], 'legacy')
+        self.assertFalse(cp.run('diff', id=old)['changes'])
+        new = cp.run('migrate')[old]
+        self.assertEqual(cp.run('migrate'), {})
+        self.assertEqual(cp.run('list')[0]['notes'], ['note'])
+        self.assertEqual(cp._read(new), cp._read(old))
+        self.assertTrue((cp.index/old).exists())

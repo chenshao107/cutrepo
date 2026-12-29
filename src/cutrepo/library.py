@@ -39,6 +39,8 @@ def create(root):
                      f'EXPORT_PRESET = {prefs.preset!r}\nEXPORT_CRF = {prefs.crf}\n')
     with (root/'main.py').open('x') as target:
         target.write(template)
+    from .history import initialize
+    initialize(root.resolve())
 
 
 class Library:

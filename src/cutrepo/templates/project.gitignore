@@ -1,0 +1,27 @@
+# Local review data, analysis and exports
+.review/
+.cutrepo/
+analysis/
+output/
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+*.log
+.env
+.env.*
+
+# Keep original footage and audio in the media library
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.flv
+*.m4v
+*.mp3
+*.flac
+*.aac
+*.wav
+*.ogg
+*.m4a

@@ -20,16 +20,23 @@ def fetch(route):
         return json.load(response)
 
 
+def hold_sheet(page, pattern):
+    # Video readiness and Playwright's network callbacks are independent.
+    held = []
+    page.route(pattern, lambda route: held.append(route))
+    page.expose_function('sheetIntercepted', lambda: bool(held))
+    return held
+
+
 def check_cold_animation(browser, url):
     page = browser.new_page()
-    held = []
-    page.route('**/*.2.0.webp', lambda route: held.append(route))
+    held = hold_sheet(page, '**/*.2.0.webp')
     page.goto(url)
     page.wait_for_function('video.readyState >= 2')
     # Jump past pre-roll, then play before the first sheet has arrived.
     page.evaluate('video.currentTime = 1.125')
     page.wait_for_function('!video.seeking && video.readyState >= 2')
-    assert held
+    page.wait_for_function('() => window.sheetIntercepted()', timeout=5000)
     page.evaluate('document.querySelector("#play").click()')
     assert page.evaluate('video.paused')
     held[0].continue_()
@@ -138,8 +145,7 @@ def check(browser, root):
     # it must be requested in advance and the red tile must remain opaque.
     other.evaluate('video.currentTime = 0')
     other.wait_for_selector(card+' canvas[data-frame="0"]')
-    held = []
-    other.route('**/*.1.0.webp', lambda route: held.append(route))
+    held = hold_sheet(other, '**/*.1.0.webp')
     subprocess.run([str(Path(CLI).with_name('python')), '-c', """
 from cutrepo import Project
 p = Project.open()
@@ -149,7 +155,7 @@ p.save()
 """], cwd=b, check=True)
     other.wait_for_selector(card+' canvas[data-frame="24"]')
     other.wait_for_function('video.readyState >= 2 && video.currentTime < 1')
-    assert held, 'next cut was not prefetched'
+    other.wait_for_function('() => window.sheetIntercepted()', timeout=5000)
     other.evaluate('video.currentTime = 1.1')
     other.wait_for_function('!video.seeking && video.currentTime > 1')
     assert other.locator(card+' canvas').evaluate("""el => {

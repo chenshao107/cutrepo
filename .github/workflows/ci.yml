@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} / ${{ matrix.install }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.10"
+            install: source
+          - python: "3.12"
+            install: wheel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Create the environment used by start.sh and the editor tests
+        run: |
+          python -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install core dependencies from the checkout
+        if: matrix.install == 'source'
+        run: python -m pip install -e .
+      - name: Build the source archive and install its wheel with HTML support
+        if: matrix.install == 'wheel'
+        run: |
+          python -m pip install build
+          python -m build
+          wheels=(dist/*.whl)
+          python -m pip install "${wheels[0]}[html]"
+          python -m playwright install --with-deps chromium
+          echo "CUTREPO_TEST_HTML=1" >> "$GITHUB_ENV"
+      - name: Check installed dependencies and FFmpeg encoders
+        run: |
+          python -m pip check
+          ./start.sh --check
+      - name: Run Python tests including the Moon Landing export
+        run: python -m unittest discover -v
+      - name: Verify wheel resources, create a project and export Replay
+        if: matrix.install == 'wheel'
+        run: |
+          python -m tools.check_package
+          cutrepo init "$RUNNER_TEMP/new-project"
+          cutrepo render --project examples/cuts "$RUNNER_TEMP/replay.mp4"
+          test -s "$RUNNER_TEMP/replay.mp4"
+      - name: Exercise the browser editor against the installed wheel
+        if: matrix.install == 'wheel'
+        run: |
+          for suite in review switch source_editor audio feedback settings; do
+            echo "::group::$suite"
+            python "tests/test_${suite}.py"
+            echo "::endgroup::"
+          done
+
+  frontend:
+    name: Editor and VS Code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/editor/package-lock.json
+      - name: Install the locked editor dependencies
+        working-directory: tools/editor
+        run: npm ci
+      - name: Check TypeScript and compare the generated bundle with Git
+        working-directory: tools/editor
+        run: npm test
+      - name: Test the VS Code extension
+        run: node --test tools/vscode-scm/test.js

@@ -58,8 +58,11 @@ def write_mix(clip, stream):
     sound = clip.audio
     rate = int(getattr(sound, 'fps', None) or 48000)
     length = round(int(clip.duration * clip.fps + 1e-7) * rate / clip.fps)
-    for start in range(0, length, rate):
-        times = np.arange(start, min(length, start + rate)) / rate
+    # Match MoviePy's preview chunk size. A full second can overflow the
+    # reader's half-buffer on short effects and trigger invalid recursive reads.
+    chunk = 2000
+    for start in range(0, length, chunk):
+        times = np.arange(start, min(length, start + chunk)) / rate
         block = np.asarray(sound.get_frame(times), dtype='<f4')
         if block.size != len(times)*sound.nchannels or not np.isfinite(block).all():
             raise ValueError('混音采样数或声道数有误')

@@ -22,6 +22,25 @@ class DeliveryTest(unittest.TestCase):
         return subprocess.run([sys.executable, '-m', 'cutrepo', 'render', *options],
                               cwd=self.root, capture_output=True, text=True, check=check)
 
+    def test_default_demo_exports_both_impacts(self):
+        import shutil
+        import numpy as np
+        from moviepy.config import FFMPEG_BINARY
+
+        demo = Path(__file__).resolve().parents[1] / 'examples/moon'
+        shutil.copy(demo / 'main.py', self.root)
+        shutil.copytree(demo / 'assets', self.root / 'assets')
+        self.render('moon.mp4')
+        rate = 48000
+        data = subprocess.check_output([FFMPEG_BINARY, '-v', 'error', '-i', 'moon.mp4',
+                                        '-ac', '1', '-ar', str(rate), '-f', 'f32le', 'pipe:1'],
+                                       cwd=self.root)
+        pcm = np.frombuffer(data, dtype='<f4')
+        self.assertAlmostEqual(len(pcm) / rate, 9, delta=.05)
+        self.assertLess(abs(pcm[:3*rate]).max(), .01)
+        for t in (4, 7):
+            self.assertGreater(abs(pcm[t*rate:t*rate + rate//4]).max(), .05)
+
     def test_sidecars_and_temporary_audio(self):
         original = self.root/'scene.json'
         original.write_text('{"format": 1, "parameters": {}, "timeline": null, '

@@ -2,7 +2,7 @@
   position: relative;
 }
 #focus-frame:not([hidden]) ~ #overlay { visibility: hidden; }
-#focus-frame, #still {
+#mapped-video, #focus-frame, #still {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -347,8 +347,7 @@ aside {
   color: var(--mint);
 }
 #edit .toolbar,
-#trim-fields,
-#cut-actions {
+#trim-fields {
   margin: 9px 0 0;
   gap: 6px;
   display: flex;

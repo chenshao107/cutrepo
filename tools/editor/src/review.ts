@@ -1,3 +1,4 @@
+import { mappedPlayback } from "./playback";
 import { setupPreview } from "./preview";
 import { setupSettings } from "./settings";
 import { $, errorMessage } from "./dom";
@@ -10,7 +11,7 @@ import { setupTimeline } from "./timeline";
 import type { Status, ReadyStatus, Playhead } from "./model";
 
 const v = $("video", "video");
-let ver = "",
+let ver = "", cutId = "", generation = 0,
   D = 0,
   F = 24,
   a = 0,
@@ -19,7 +20,8 @@ let ver = "",
   drag: number | null = null,
   ranged = false,
   timer: number,
-  ready = false;
+  ready = false,
+  targetTime = 0;
 const fmt = (t: number) => {
   const ms = Math.round(1000 * t);
   return (
@@ -56,7 +58,14 @@ const controls = setupControls({
   onPick: () => layers.clear(),
 });
 const layers = setupLayers({ video: v, seek, current: state, controls, changed: draw });
-const cuts = setupTimeline({ video: v, current: state, select, controls, layers,
+const playback = mappedPlayback(v, hint);
+const cuts = setupTimeline({
+  saved(s, selected) {
+    generation++;
+    load(s, selected);
+    accept(s);
+  },
+  video: v, current: state, select, controls, layers,
   loopCut(t) {
     if (!ready || !controls.canPlay()) return;
     select(t - 1, t + 1);
@@ -66,6 +75,7 @@ const cuts = setupTimeline({ video: v, current: state, select, controls, layers,
 const settings = setupSettings(
   () => { controls.clear(); layers.clear(); },
   () => controls.dirty() || layers.dirty() || cuts.hasDraft(),
+  s => { generation++; accept(s); },
 );
 const showLocations = setupLocations({ video: v, current: state, cue: layers.cue });
 const feedback = setupFeedback({
@@ -123,6 +133,7 @@ function draw() {
   if (ready) timer = setTimeout(() => saveState().catch((e) => hint(errorMessage(e))), 120);
 }
 function seek(t: number) {
+  targetTime = clamp(t);
   if (ready) {
     v.currentTime = clamp(t);
     controls.seek();
@@ -130,7 +141,7 @@ function seek(t: number) {
   }
 }
 function select(l: number, r: number) {
-  if (!ready) return;
+  if (!D) return;
   v.pause();
   a = snap(l);
   b = snap(r);
@@ -285,6 +296,7 @@ v.addEventListener("seeking", hideFocus);
 function previewFocus(s: Status) {
   const f = s.focus;
   if (
+    s.cut ||
     !f ||
     !s.busy ||
     s.error ||
@@ -305,14 +317,17 @@ function previewFocus(s: Status) {
   };
   focusFrame.src = "./" + f.version + ".focus.jpg";
 }
-function load(s: ReadyStatus) {
-  const old = v.currentTime,
+function load(s: ReadyStatus, selected?: string) {
+  const old = ready ? v.currentTime : targetTime,
     all = b === D && a === 0,
     m = s.meta;
   ready = false;
+  targetTime = old;
   v.pause();
   clearTimeout(timer);
   ver = s.version;
+  cutId = s.cut?.id ?? "";
+  hideFocus();
   D = m.duration;
   F = m.fps;
   if (all || a >= D) {
@@ -321,7 +336,8 @@ function load(s: ReadyStatus) {
   } else b = Math.min(b, D);
   controls.load(m.controls || [], D, m.layers.length + (m.audio?.length ?? 0));
   layers.load(s);
-  if (cuts.load(m, s.version)) {
+  cuts.load(s, selected);
+  if (selected) {
     setLoop(false);
     a = 0;
     b = D;
@@ -342,15 +358,32 @@ function load(s: ReadyStatus) {
       button("0" + (i + 1) + "　" + name, () => select(t, m.chapters[i + 1]?.[0] ?? D)),
     ),
   );
-  v.onloadedmetadata = () => {
+  const src = playback(s);
+  if (v.getAttribute("src") === src && v.readyState) {
     ready = true;
     seek(old);
+    return;
+  }
+  v.onloadedmetadata = () => {
+    ready = true;
+    seek(targetTime);
   };
   v.onerror = () => hint("浏览器无法加载预览，请检查 H.264 支持。");
-  v.src = "./" + ver + ".mp4";
+  v.src = src;
+  v.load();
 }
 const preview = setupPreview();
+function accept(s: Status) {
+  preview(s);
+  layers.status(s);
+  controls.status(s);
+  cuts.status(s);
+  if (s.version && !s.layerError) settings(s);
+  feedback.update(s);
+}
+
 async function poll(): Promise<void> {
+  const epoch = generation;
   try {
     const response = await fetch("./status");
     if (response.status === 410) {
@@ -359,11 +392,17 @@ async function poll(): Promise<void> {
     }
     if (!response.ok) throw Error("读取工程失败");
     const s: Status = await response.json();
-    preview(s);
+    if (epoch !== generation || cuts.hasDraft()) {
+      setTimeout(poll, 150);
+      return;
+    }
     $("error").textContent = s.error || "";
     previewFocus(s);
-    if (!focusFrame.hidden && !s.preview?.paused) $("status").textContent = "● 当前帧已更新，正在渲染视频";
-    if (s.version && s.version !== ver && !s.layerError) {
+    if (s.version && (s.version !== ver || (s.cut?.id ?? "") !== cutId) && !s.layerError) {
+      if (cutId && !v.paused && s.layerRevision === layers.revision()) {
+        setTimeout(poll, 250);
+        return;
+      }
       if (controls.hasDraft() || cuts.hasDraft()) {
         $("status").textContent = "工程有新版，请先记录并撤销未保存的试调或剪辑";
         setTimeout(poll, 500);
@@ -380,13 +419,14 @@ async function poll(): Promise<void> {
         if (!response.ok) throw Error("图层动画读取失败");
         s.motion = await response.json();
       }
+      if (epoch !== generation || cuts.hasDraft()) {
+        setTimeout(poll, 150);
+        return;
+      }
       load(s);
     }
-    layers.status(s);
-    controls.status(s);
-    cuts.status(s);
-    if (s.version && !s.layerError) settings(s);
-    feedback.update(s);
+    accept(s);
+    if (!focusFrame.hidden && !s.preview?.paused) $("status").textContent = "● 当前帧已更新，正在渲染视频";
   } catch {
     $("status").textContent = "● 连接中断";
   }

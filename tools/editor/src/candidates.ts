@@ -5,7 +5,7 @@ import { readOnly } from "./preview";
 type Shot = { id: string; path: string; start: number; end: number };
 export type Idea = { title: string; note: string; shots: Shot[]; original?: Shot[]; selected: boolean; stale?: boolean };
 
-export function setupCandidates(hasDraft: () => boolean) {
+export function setupCandidates(hasDraft: () => boolean, saved: (s: ReadyStatus) => void) {
   const dialog = $("ideas", "dialog"), open = $("ideas-open", "button");
   const player = $("idea-player", "video"), list = $("idea-list"), rows = $("idea-rows");
   const message = $("idea-message"), keep = $("idea-keep", "input"), save = $("idea-save", "button");
@@ -132,6 +132,7 @@ export function setupCandidates(hasDraft: () => boolean) {
       const fresh: ReadyStatus = await (await fetch("./status")).json();
       if (fresh.version !== base.version || !fresh.meta.candidates?.[key]) throw Error("工程已变化，请重新打开");
       base = fresh;
+      saved(fresh);
       populate(); pick(key);
       message.textContent = "已保存选题 · 主轨未改变";
     } catch(e) { message.textContent = errorMessage(e); }

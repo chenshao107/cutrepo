@@ -8,7 +8,7 @@ export interface Timeline {
   segments: Span[];
   bindings: Record<string, number>[];
   owners: (string | null)[];
-  shots?: { id: string; path: string; offset: number; end: number; first: number; available?: number }[];
+  shots?: { id: string; path: string; offset: number; end: number; first: number; available?: number; crop?: [number, number, number, number]; size?: Span }[];
 }
 
 export interface Playhead {
@@ -174,7 +174,16 @@ export interface LayerState {
   layerRevision: string;
   layerValues: Record<string, WireStyle | AudioStyle>;
 }
+export interface LiveCut {
+  id: string;
+  revision: string;
+  timeline: Timeline;
+  background: string;
+  runs: { shot: number | null; first: number; count: number }[] | null;
+}
 interface Progress {
+  cut?: LiveCut;
+  undoCut?: boolean;
   preview: { mode: "auto" | "manual"; paused: boolean; remaining: number; stale: boolean };
   busy: boolean;
   error: string | null;

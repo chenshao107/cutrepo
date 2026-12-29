@@ -1,100 +1,80 @@
 import { boundaryPreview } from "./boundary";
 import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
-import type { Metadata, Player, Span, Status, Timeline } from "./model";
+import type { ReadyStatus, Player, Span, Status, Timeline } from "./model";
 import type { Controls } from "./controls";
 import type { Layers } from "./layers";
-type Attachments = Record<string, Record<string, number>>;
 type Command =
   | { op: "split"; start: number }
   | { op: "keep" | "remove" | "trim"; start: number; end: number }
   | { op: "move"; index: number }
   | { op: "slip" | "roll"; delta: number }
-  | { op: "duplicate" | "delete" | "reset" };
+  | { op: "duplicate" | "delete" | "reset" | "undo" };
 
-// Ruler and player always refer to the last rendered cut. Stage source-frame
-// ranges separately so a pending reorder never silently reinterprets a selection.
 export function setupTimeline({
   video,
   current,
   select,
   loopCut,
+  saved,
   controls,
   layers,
-}: Player & { select: (start: number, end: number) => void; loopCut: (time: number) => void; controls: Controls; layers: Layers }) {
+}: Player & { saved: (s: ReadyStatus, selected: string) => void; select: (start: number, end: number) => void; loopCut: (time: number) => void; controls: Controls; layers: Layers }) {
   const preview = boundaryPreview();
-  const strip = $("segments"),
-    history: { cuts: Span[]; owners: Timeline["owners"]; ids: string[]; bindings: Timeline["bindings"]; attachments: Attachments; index: number }[] = [];
+  const strip = $("segments");
   let source: Timeline,
+    displayed: Timeline,
     cuts: Span[],
     owners: Timeline["owners"],
     ids: string[],
-    bindings: Timeline["bindings"],
-    attachments: Attachments = {},
     pending = false,
     message = "",
     index = 0,
-    saving = false,
+    synced = true,
+    canUndo = false,
+    activity = "",
+    revision = "",
     busy = false,
     version: string;
-  const equal = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
-  const dirty = () => source && (!equal(cuts, source.segments) || !equal(owners, source.owners) || !equal(ids, source.ids) || !equal(bindings, source.bindings));
   const frames = (list: Span[]) => list.reduce((n, [a, b]) => n + b - a, 0);
   function original() {
     const shots = source.shots;
-    if (!shots?.length) return equal(cuts, [[0, source.frames]]) && ids[0] === "clip_0";
+    if (!shots?.length) return cuts.length === 1 && cuts[0][0] === 0 && cuts[0][1] === source.frames && ids[0] === "clip_0";
     return cuts.length === shots.length && shots.every((s, i) =>
       ids[i] === s.id && cuts[i][0] === s.offset && cuts[i][1] === s.end);
   }
-
-  // Splitting alone leaves the existing preview valid for further cuts.
-  function coalesce(list: Span[], shots: Timeline["owners"]) {
-    const result: [number, number, string | null][] = [];
-    for (const [i, [a, b]] of list.entries()) {
-      const last = result.at(-1);
-      if (last && last[1] === a && last[2] === shots[i]) last[1] = b;
-      else result.push([a, b, shots[i]]);
-    }
-    return result;
-  }
-  const aligned = () => equal(coalesce(cuts, owners), coalesce(source.segments, source.owners));
 
   function update() {
     if (!source) return;
     const { time, start, end } = current();
     const frame = Math.round(time * source.fps);
     const total = frames(source.segments);
-    const blocked = busy || pending || saving || controls.dirty() || layers.dirty();
-    const changed = dirty();
+    const blocked = busy || pending || controls.dirty() || layers.dirty();
     const full = start === 0 && Math.round(end * source.fps) === total;
-    const synced = !changed || aligned();
     let offset = 0,
       boundary = false;
     for (const row of strip.querySelectorAll("button")) {
+      row.disabled = pending;
       const [a, b] = cuts[Number(row.dataset.index)];
       if (offset === frame) boundary = true;
       row.classList.toggle("playing", synced && offset <= frame && frame < offset + b - a);
       offset += b - a;
     }
-    $("split", "button").disabled = blocked || !synced || frame <= 0 || frame >= total || boundary;
+    $("split", "button").disabled = blocked || !video.readyState || !synced || frame <= 0 || frame >= total || boundary;
     $("remove-range", "button").disabled = $("keep-range", "button").disabled =
       blocked || !synced || full || Math.round(start * source.fps) >= Math.round(end * source.fps);
-    $("undo-cut", "button").disabled = blocked || !history.length;
+    $("undo-cut", "button").disabled = blocked || !canUndo;
     $("original", "button").disabled = blocked || original();
     $("left", "button").disabled = blocked || index === 0;
     $("right", "button").disabled = blocked || index === cuts.length - 1;
     $("duplicate-attached", "button").disabled = $("duplicate", "button").disabled = blocked;
     $("remove-clip", "button").disabled = blocked || cuts.length < 2;
-    $("save-cut", "button").disabled = blocked || !changed;
     $("trim-fields", "fieldset").disabled = blocked;
     $("roll", "button").disabled = index === cuts.length - 1;
-    $("loop-cut", "button").disabled = !synced || index === cuts.length - 1;
-    $("cut-actions").hidden = !changed;
-    $("discard-cut", "button").disabled = pending || saving;
-    $("tools").inert = !!changed;
-    layers.block(changed || pending || saving || controls.dirty());
-    const text =
-      message || (saving ? "正在渲染…" : changed ? "草稿 · 播放器仍显示已应用版本" : "已应用");
+    $("loop-cut", "button").disabled = !video.readyState || !synced || index === cuts.length - 1;
+    $("tools").inert = pending;
+    layers.block(pending || controls.dirty());
+    const text = message || (pending ? "正在保存…" : activity || "自动保存");
     if ($("cut-status").textContent !== text) $("cut-status").textContent = text;
   }
 
@@ -133,7 +113,7 @@ export function setupTimeline({
     const delta = side ? value - b : a - value;
     const caption = (side ? "末帧" : "首帧") + " " + seconds.toFixed(3) + "s · " +
       (delta > 0 ? "+" : "") + delta + " 帧";
-    preview.show({ version, revision: layers.revision(), owner: owners[index], frame }, caption, x, y);
+    preview.show({ version, revision: revision || layers.revision(), owner: owners[index], frame }, caption, x, y);
   }
 
   const steps = document.querySelectorAll<HTMLButtonElement>("#trim-fields [data-step]");
@@ -210,7 +190,7 @@ export function setupTimeline({
       item.title = [ids[i] + " · 工程帧 [" + a + ", " + b + ")", ...refs].join("\n");
       item.onclick = () => {
         focus(i);
-        if (aligned()) {
+        if (synced) {
           const start = frames(cuts.slice(0, i));
           select(start / source.fps, (start + b - a) / source.fps);
         }
@@ -222,40 +202,27 @@ export function setupTimeline({
     focus(Math.min(index, cuts.length - 1));
   }
 
-  const draft = () => ({ ...source, segments: cuts, ids, bindings, owners });
   async function change(command: Command, withAttached = false) {
-    if (pending || saving || busy) return;
+    if (pending || busy || controls.dirty() || layers.dirty()) return;
     video.pause();
-    message = "";
     pending = true;
-    const base = version;
+    message = "";
     update();
     try {
-      const res = await fetch("./sequence", {
+      const res = await fetch("./cut", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          version,
-          revision: layers.revision(),
-          timeline: draft(),
-          attachments,
-          withAttached,
+          version, revision: revision || layers.revision(), withAttached,
           command: { ...command, id: ids[index] },
         }),
       });
-      if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "片段操作失败，请核对工程版本和帧范围");
-      const next: { timeline: Timeline; selected: string; attachments: Attachments } = await res.json();
-      if (version !== base) return;
-      history.push({ cuts, owners, ids, bindings, attachments, index });
-      attachments = next.attachments;
-      cuts = next.timeline.segments;
-      owners = next.timeline.owners;
-      ids = next.timeline.ids;
-      bindings = next.timeline.bindings;
-      index = ids.indexOf(next.selected);
-      draw();
+      if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "保存失败，请核对工程版本");
+      const next: { status: ReadyStatus; selected: string } = await res.json();
+      saved(next.status, next.selected);
     } catch (err) {
       message = errorMessage(err);
+      focus(index);
     } finally {
       pending = false;
       update();
@@ -267,23 +234,7 @@ export function setupTimeline({
   $("remove-range", "button").onclick = () => change({ op: "remove", ...range() });
   $("keep-range", "button").onclick = () => change({ op: "keep", ...range() });
   $("original", "button").onclick = () => change({ op: "reset" });
-  $("undo-cut", "button").onclick = () => {
-    const previous = history.pop();
-    if (!previous) return;
-    preview.hide();
-    ({ cuts, owners, ids, bindings, attachments, index } = previous);
-    draw();
-  };
-  $("discard-cut", "button").onclick = () => {
-    history.length = 0;
-    attachments = {};
-    preview.hide();
-    owners = source.owners;
-    cuts = source.segments;
-    bindings = source.bindings;
-    ids = source.ids;
-    draw();
-  };
+  $("undo-cut", "button").onclick = () => change({ op: "undo" });
   $("left", "button").onclick = () => change({ op: "move", index: index - 1 });
   $("right", "button").onclick = () => change({ op: "move", index: index + 1 });
   $("duplicate", "button").onclick = () => change({ op: "duplicate" });
@@ -300,64 +251,40 @@ export function setupTimeline({
       end: $("out-frame", "input").valueAsNumber,
     });
   };
-  $("save-cut", "button").onclick = async () => {
-    video.pause();
-    saving = true;
-    update();
-    try {
-      const res = await fetch("./timeline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          version,
-          revision: layers.revision(),
-          timeline: draft(),
-          attachments,
-        }),
-      });
-      if (!res.ok) throw Error("时间线保存失败，请确认工程版本和源帧范围。");
-    } catch (err) {
-      saving = false;
-      update();
-      message = errorMessage(err);
-    }
-  };
   return {
-    hasDraft: () => (dirty() || pending) && !saving,
-    load(meta: Metadata, rev: string) {
-      const resetSelection = saving;
-      source = meta.timeline;
-      version = rev;
-      saving = false;
+    hasDraft: () => pending || !!strip.querySelector(".trimming"),
+    load(s: ReadyStatus, selected?: string) {
+      const key = selected ?? ids?.[index];
+      version = s.version;
+      displayed = s.meta.timeline;
+      source = s.cut?.timeline ?? displayed;
+      revision = s.cut?.revision ?? "";
+      synced = !s.cut || !!s.cut.runs;
       message = "";
-      history.length = 0;
-      attachments = {};
       $("edit").hidden = !source;
       if (source) {
-        preview.hide();
+        if (!pending) preview.hide();
         owners = source.owners ?? source.segments.map(() => null);
-        source.owners = owners;
         cuts = source.segments;
-        bindings = source.bindings;
         ids = source.ids;
+        index = Math.max(0, ids.indexOf(key));
         draw();
       }
-      return resetSelection;
     },
     update,
     clipAt(time: number) {
-      if (!source) return null;
-      let f = Math.floor(time * source.fps + 1e-7);
-      for (const [i, [a, b]] of source.segments.entries()) {
+      if (!displayed) return null;
+      let f = Math.floor(time * displayed.fps + 1e-7);
+      for (const [i, [a, b]] of displayed.segments.entries()) {
         f -= b - a;
-        if (f < 0) return source.ids[i];
+        if (f < 0) return displayed.ids[i];
       }
-      return source.ids.at(-1);
+      return displayed.ids.at(-1);
     },
     status(s: Status) {
-      busy = readOnly(s);
-      if (saving && s.preview?.stale && !s.busy) message = "已保存，等待更新预览";
-      if (s.error) saving = false;
+      busy = s.cut ? s.preview.paused : readOnly(s);
+      canUndo = !!s.undoCut;
+      activity = s.cut ? (s.cut.runs ? "已保存 · 即时播放" : "已保存 · 播放器显示旧版") : "";
       update();
     },
   };

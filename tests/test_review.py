@@ -344,7 +344,7 @@ def check(root, browser, url):
     page.on('dialog', lambda dialog: dialog.accept())
     page.get_by_text('删除', exact=True).first.click()
     page.wait_for_selector('article', state='detached')
-    # Build a draft without editing Python. The first chapter is [0,96).
+    # Save a cut without editing Python. The first chapter is [0,96).
     page.get_by_text('02　撞击', exact=True).click()
     page.click('#split')
     page.wait_for_selector('#segments button:nth-child(2)')
@@ -374,7 +374,6 @@ def check(root, browser, url):
     page.locator('#segments button').first.click()
     page.fill('#out-frame','132')
     page.click('#trim-fields button[type=submit]')
-    page.click('#save-cut')
     page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-5.5)<0.05")
     assert [[c['in'],c['out']] for c in json.loads((root/'scene.json').read_text())['timeline']['clips']] == [[96,132],[0,96]]
     assert page.locator('#segments button').first.get_attribute('data-clip') == second_id
@@ -387,16 +386,16 @@ def check(root, browser, url):
     page.wait_for_timeout(400)
     assert json.loads(state.read_text())['clip'] == second_id
     assert abs(json.loads(state.read_text())['build_time']-4-1/24) < .002
+    # Python control stills require the new render worker, unlike mapped playback.
+    page.wait_for_function("video.src.endsWith('.mp4') && video.readyState >= 2")
     page.fill('[data-key="hit.power"]','22')
     page.wait_for_selector('#still:visible')
     page.click('#discard')
     page.get_by_text('01　撞击', exact=True).click()
     page.click('#remove-range')
-    page.click('#save-cut')
     page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-4)<0.05")
     page.click('#original')
-    page.click('#save-cut')
-    page.wait_for_function("video.readyState>=2 && Math.abs(video.duration-9)<0.05")
+    page.wait_for_function("video.src.endsWith('.mp4') && video.readyState>=2 && Math.abs(video.duration-9)<0.05")
     assert json.loads((root/'scene.json').read_text())['timeline'] is None
     page.click('[data-mode="all"]')
     page.click('[data-object="hit"]')
@@ -429,6 +428,7 @@ def check(root, browser, url):
     page.click('#duplicate-attached')
     page.wait_for_selector('#segments button:nth-child(2)')
     page.click('#undo-cut')
+    page.wait_for_selector('#segments button:nth-child(2)', state='detached')
     assert not json.loads(scene.read_text())['copies']
     page.click('#duplicate')
     page.click('#duplicate-attached')
@@ -436,7 +436,6 @@ def check(root, browser, url):
     page.click('#undo-cut')
     page.click('#undo-cut')
     page.click('#duplicate-attached')
-    page.click('#save-cut')
     page.wait_for_function('video.readyState >= 2 && Math.abs(video.duration - 18) < .05')
     scene_data = json.loads(scene.read_text())
     copy, = scene_data['copies'].values()
@@ -445,7 +444,7 @@ def check(root, browser, url):
     page.wait_for_selector('.sticker[data-layer^="layer_"]:visible')
     assert page.locator('.sticker[data-layer^="png_"]').is_hidden()
     assert not browser_errors, browser_errors
-    print('PASS clip-only sticker, draft undo and independent copy')
+    print('PASS clip-only sticker, saved undo and independent copy')
 
 
 

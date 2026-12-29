@@ -193,10 +193,16 @@ def build():
 """)
     other.goto(run('open', str(trim)))
     other.wait_for_function('window.video?.readyState>=2')
+    other.select_option('#preview-mode', 'manual')
+    other.wait_for_function("async () => (await (await fetch('./status')).json()).preview.mode === 'manual'")
+    initial = fetch(other.url+'status')['version']
+    assert not other.locator('#save-cut').count()
     other.click('button[title="片头补一帧"]')
     other.wait_for_function("document.querySelector('#in-frame').value === '-1'")
     other.wait_for_selector('#undo-cut:enabled')
     other.click('#undo-cut')
+    other.wait_for_selector('#undo-cut:disabled')
+    other.wait_for_selector('#trim-fields:enabled')
     segment = other.locator('#segments button').first
     segment.scroll_into_view_if_needed()
     for edge, sign in [('end', 1), ('start', -1)]:
@@ -212,18 +218,44 @@ def build():
             return !img.hidden && img.naturalWidth && img.closest('div').innerText.includes('+3 帧');
         }""")
         other.mouse.up()
-        other.wait_for_selector('#save-cut:enabled')
+        other.wait_for_selector('#undo-cut:enabled')
         if sign == 1:
             assert other.input_value('#out-frame') == '15'
         else:
             assert other.input_value('#in-frame') == '-3'
-    assert not (trim/'scene.json').exists()
-    other.click('#save-cut')
+    other.wait_for_selector('#mapped-video[data-frame="0"]')
     other.wait_for_function("video.readyState>=2 && Math.abs(video.duration-1.25)<0.05")
     saved = json.loads((trim/'scene.json').read_text())['timeline']
     assert saved['owners'] == ['a', 'b']
     assert [(c['in'], c['out']) for c in saved['clips']] == [(-3, 15), (12, 24)]
-    print('PASS ripple trim either edge, boundary stills, undo and apply')
+    other.click('#reset')
+    other.click('#play')
+    other.wait_for_selector('#mapped-video[data-run="1"]')
+    assert other.evaluate('video.currentTime') >= .75
+    other.evaluate('video.pause()')
+    assert fetch(other.url+'status')['version'] == initial
+    other.reload()
+    other.wait_for_selector('#mapped-video[data-run="0"]')
+    other.click('#preview-refresh')
+    other.wait_for_function("video.readyState>=2 && video.src.endsWith('.mp4') && Math.abs(video.duration-1.25)<0.05")
+    other.click('#undo-cut')
+    other.wait_for_function("document.querySelector('#in-frame').value === '0'")
+    # Hold a drag across a completed rebuild of exactly the same revision.
+    other.wait_for_selector('#undo-cut:enabled')
+    other.wait_for_selector('#mapped-video[data-run="0"]')
+    segment.scroll_into_view_if_needed()
+    box = segment.locator('[data-edge="end"]').bounding_box()
+    x, y = box['x'] + 5, box['y'] + 10
+    other.mouse.move(x, y)
+    other.mouse.down()
+    other.mouse.move(x + segment.bounding_box()['width']/15, y)
+    current = fetch(other.url+'status')['version']
+    other.request.post(other.url+'preview', data={'action':'refresh'})
+    other.wait_for_function("async old => (await (await fetch('./status')).json()).version !== old", arg=current)
+    other.wait_for_timeout(500)
+    other.mouse.up()
+    other.wait_for_function("async () => (await (await fetch('./status')).json()).cut?.timeline.segments[0][1] === 16")
+    print('PASS autosave, mapped playback, manual refresh, undo and dragging across a rebuild')
 
 
 if __name__ == '__main__':

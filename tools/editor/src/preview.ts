@@ -49,9 +49,9 @@ export function setupPreview() {
     const time = Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
     const state = s.error ? "构建失败" : s.busy ? "正在渲染" :
       !s.version ? "等待首次预览" : stale ? "有修改待更新" : "预览已更新";
-    const old = stale && s.version ? " · 正在看旧版" : "";
+    const old = stale && s.version ? s.cut?.runs ? " · 即时播放" : " · 正在看旧版" : "";
     label.dataset.pending = String(paused || stale);
     label.textContent = error || (paused ? "Agent 批量编辑 " + time + " · " : "● ") + state + old;
-    label.title = readOnly(s) ? "当前只能审阅和写反馈。更新预览并结束暂停后可继续编辑。" : "";
+    label.title = s.cut && !paused ? "主轨可继续剪辑。完整预览更新后可调整独立图层和脚本参数。" : readOnly(s) ? "当前只能审阅和写反馈。更新预览并结束暂停后可继续编辑。" : "";
   };
 }

@@ -359,6 +359,7 @@
       <div class="panel">
         <div id="stage">
           <video id="video" playsinline preload="auto"></video>
+          <canvas id="mapped-video" hidden></canvas>
           <img id="still" hidden alt="当前帧试调预览" />
           <img id="focus-frame" hidden alt="已保存代码的当前帧" />
           <div id="overlay"></div>
@@ -461,13 +462,9 @@
             <label>偏移帧 <input id="cut-delta" type="number" step="1" value="1"></label>
             <button type="button" id="slip" title="改变取材位置，保持片段时长">滑移</button>
             <button type="button" id="roll" title="移动选中片段的右切点，保持两段总长">滚动右切点</button>
-            <button type="button" id="loop-cut" title="循环已应用切点前后各一秒">循环切点</button>
+            <button type="button" id="loop-cut" title="循环切点前后各一秒">循环切点</button>
           </fieldset>
         </form>
-        <div id="cut-actions" class="row" hidden>
-          <button id="discard-cut">放弃草稿</button>
-          <button id="save-cut" class="primary right">应用剪辑</button>
-        </div>
       </details>
       <div id="chapters"></div>
       <p class="muted">

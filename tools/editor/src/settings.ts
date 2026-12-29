@@ -4,7 +4,7 @@ import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import type { ProjectSettings, ReadyStatus } from "./model";
 
-export function setupSettings(clear: () => void, otherDraft: () => boolean) {
+export function setupSettings(clear: () => void, otherDraft: () => boolean, saved: (s: ReadyStatus) => void) {
   const form = $("project-form", "form");
   const field = (key: string) => form.elements.namedItem(key) as HTMLInputElement | HTMLSelectElement;
   const format = $("format", "select");
@@ -82,7 +82,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
   let base = "";
   let dirty = false;
   let pending = false;
-  const candidates = setupCandidates(() => dirty || pending || otherDraft());
+  const candidates = setupCandidates(() => dirty || pending || otherDraft(), saved);
   setupCheckpoints(() => dirty || pending || otherDraft());
   const version = (s: ReadyStatus) => s.version + "/" + s.layerRevision;
 

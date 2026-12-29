@@ -92,6 +92,13 @@
 - 若当前环境只能无头运行，说明限制并提供原页链接，确认能否在同一会话继续。不要假设 Windows 浏览器与 WSL 工具共享登录态。等待期间继续其他剪辑工作。未取得指定素材时可用临时占位并标明，不能默默替换。会员、付费、切片权限及发布授权需单独核实。
 - B 站可先用 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的 `--no-playlist -F` 检查指定稿件的可用格式。若需要扫码，可选用 [BBDown](https://github.com/nilaoda/BBDown) 的 `BBDown login`，再用同一工具获取指定分 P。先核对本机版本和帮助。下载后检查实际分 P、时长、清晰度和音轨，抽帧确认绿幕与动作，保留来源页及已知使用条件。
 
+## 从选题到交付
+
+- 需要让人先选题时，参考 [examples/cuts/main.py](examples/cuts/main.py)。用 `CANDIDATES` 和 `Candidate` 复用已有 `shot`，读取 `Project.open().candidates` 的 selected、shots 和 stale，核对人工排序和取段。无需把长录播预切成中间文件。选题与主轨独立，采用后再编排正式时间线。
+- 微调主轨用 `p.edit("slip", id=片段ID, delta=帧数)` 或 `p.edit("roll", id=切点左侧片段ID, delta=帧数)`。先核对可用源帧和绑定范围。对节奏或声音有疑问时，给版本对比加 `--seconds 2`，只看需要的区间。
+- 同组独立音轨用 `p.mix_group(组ID, volume=.8)` 统一调节，不要覆盖各条原有音量。按需用 `cutrepo loudness` 查当前混音，或加 `--file` 复核交付成片。响度目标以具体需求为准。
+- 同一作品有多个交付规格时用 `DELIVERIES` 声明具名版本，`ui.edition` 区分特定版逻辑。用 `cutrepo deliver --list` 核对清单，按名称导出所需版本。改构图时检查字幕和主体。批次逐条核对结果，有失败只重试该条。
+
 ## 作品版本管理
 
 剪辑前读取作品的 `AGENTS.md`。旧作品缺少版本指引时，参考[作品指引模板](src/cutrepo/templates/project.agents.md)。批量改稿、尝试新方案或可能覆盖手调前主动保护现状，阶段验收后和用户认可时保存具名版本。日常保存用作品目录的 `cutrepo checkpoint`，无需用户操作 Git。网页展示画面和对象属性，代码差异交给 VS Code Git。局部恢复只合并指定内容，整版恢复先核对用户授权和受影响的文件。

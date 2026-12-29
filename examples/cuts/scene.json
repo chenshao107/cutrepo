@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "parameters": {},
+  "timeline": {
+    "fps": 24.0,
+    "frames": 240,
+    "basis": [
+      [
+        "approach",
+        60,
+        96
+      ],
+      [
+        "impact",
+        132,
+        156
+      ],
+      [
+        "replay",
+        108,
+        240
+      ]
+    ],
+    "bindings": [
+      {
+        "approach": 0
+      },
+      {
+        "impact": 96
+      },
+      {
+        "replay": 156
+      }
+    ],
+    "clips": [
+      {
+        "id": "approach",
+        "in": 12,
+        "out": 84
+      },
+      {
+        "id": "impact",
+        "in": 108,
+        "out": 144
+      },
+      {
+        "id": "replay",
+        "in": 168,
+        "out": 228
+      }
+    ]
+  },
+  "overrides": {},
+  "images": [],
+  "copies": {},
+  "removed": []
+}

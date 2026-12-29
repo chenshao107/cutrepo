@@ -8,6 +8,8 @@ CutRepo 是一个独立运行的 Python 视频创作环境。人和 Coding Agent
 
 目前只面向 Linux（含 WSL2）。优先优化本地预览和反馈。远程 GPU 渲染仍在规划中。
 
+试用[从候选选题到多版本交付](#从候选选题到多版本交付)，在仓库根目录执行 `cutrepo open examples/cuts`。
+
 ## 选择协作模式
 
 直接告诉 Agent「把这场录播剪成几个有趣的切片」就能开始。默认采用**协作剪辑**，无需先选模式。下表的模型用量是同一任务下的相对预期，实际用量取决于素材、模型和工具。
@@ -808,3 +810,77 @@ cutrepo checkpoint compare <版本A> --other <版本B> --time 12.5 --output outp
 ```
 
 命令输出属性变化和两张 PNG 的路径。请选择尚不存在的输出目录。
+
+## 从候选选题到多版本交付
+
+在仓库根目录运行 `cutrepo open examples/cuts` 体验[迫降回放示例](examples/cuts/main.py)。候选镜头、主轨和交付版本都由同一份 Python 工程声明。可以单独使用其中任意能力。
+
+### 先选题，再决定剪哪条
+
+```python
+from cutrepo import Candidate, shot
+
+context = shot("背景", "day1.mp4", 321.6, 329)
+reply = shot("反应", "day2.mp4", 135, 142.8)
+CANDIDATES = {
+    "story": Candidate("完整来龙去脉", [context, reply], "确认回话之前有没有停顿。"),
+    "short": Candidate("只留反应", [reply]),
+}
+```
+
+声明放在 main.py 中。工程仍需提供 `build()`，仅选题阶段可以保留新工程的占位画面。明确起止秒数的候选只记录区间。打开「候选选题」可播放单段或按顺序连看，按原片秒数改入出点、换序、移除或选用。「还原脚本区间」找回被移除的镜头和脚本原始顺序，保存后生效。点播放才生成轻量代理，每次最多读取 30 秒，长段分块接播，段间可能有加载停顿。素材缺失、实际长度及裁切范围需在采用前核对。
+
+「保存选题」只把决定写进 scene.json，主轨和原始脚本保持原样。脚本中镜头列表、路径或默认区间改变后，旧选择会标为需核对。下次保存采用当前列表。外部 Agent 脚本可在作品目录执行以下代码。
+
+```python
+from cutrepo import Project
+
+p = Project.open()
+for key, idea in p.candidates.items():
+    if idea["selected"]:
+        print(key, idea["shots"])
+        sequence = p.candidate_sequence(key)
+        # sequence.shots 是可以直接复用的 Shot 对象。
+```
+
+用 `p.set_candidate("story", selected=True, shots=rows)` 和 `p.save()` 做同样的调整。rows 取自该选题的 shots，仅修改顺序、取舍、start 和 end。要采用一条方案，让 Agent 把确认后的镜头写入主轨的 `Sequence`，已有切点时先核对镜头映射。避免在 main.py 加载自身时调用 `Project.open()`。
+
+### 听切点、微调、回看两版
+
+「剪辑轨」选中片段后，偏移值以帧为单位，可为负。以下操作都沿用主轨草稿、撤销和「应用剪辑」。循环使用已应用的播放画面。
+
+| 操作 | Python | 结果 |
+| --- | --- | --- |
+| 滑移 | `p.edit("slip", id="impact", delta=3)` | 取材向后移 3 帧，成片位置和时长不变 |
+| 滚动右切点 | `p.edit("roll", id="impact", delta=-2)` | 左片段缩短 2 帧，右片段提前 2 帧，总时长不变 |
+| 循环切点 | 在网页选择切点左侧的片段 | 反复播放切点前后各一秒，点「循环选段」退出 |
+
+Python 修改后调用 `p.save()`。滑移和滚动只能使用 build() 已提供的源帧，不能跨入其他命名镜头。绑定的物件继续跟随原内容。示例每段前后各预留了 12 帧，可以直接尝试。自己的作品可先在镜头内部切开试滚动，或先向内修剪两端再试滑移。
+
+在「版本历史与检查点」选一版，点击「对比画面」，B 选当前磁盘或另一历史版。选择 2、5、10 秒后点「生成对比片段」，支持同步播放、分割、切换画面和单独试听 A 或 B。按成片时间对齐，调整镜头顺序后同一秒可能是不同内容。任一版播放结束时两边一起暂停。比较会执行两版受信任脚本，短视频仅用于预览。命令行示例为 `cutrepo checkpoint compare 版本ID --time 2.7 --seconds 2 --output output/试听`，省略时长仍生成两张 PNG。
+
+### 分组混音和响度
+
+对含独立音频的编组，网页可输入组音量百分比或「仅静音」。用 `with ui.group_object("effects", "音效", volume=.85):` 声明初始值。用 `p.objects["effects"].audio.volume = .6` 或 `p.mix_group("effects", muted=True)` 修改后保存。组音量乘以成员原音量，独立静音保留同组画面。主画面内置的声音不受组音量控制。需要分轨处理时用 `ui.audio` 声明。
+
+「工程设置 / 导出」的「检查混音响度」按已保存的时间线和独立音轨分析整条成片的编码前混音。命令行用 `cutrepo loudness`，检查实际编码文件用 `cutrepo loudness --file output/成片.mp4`。报告综合响度（LUFS）、真峰值（dBTP）和响度范围（LU）。真峰值达到 0 dBTP 时提示风险。无声或过短时部分读数可能为空。检查不会调音、改稿或生成成片。
+
+### 一份工程交付多个版本
+
+```python
+from cutrepo import Delivery, ui
+
+DELIVERIES = {
+    "发布版": Delivery(crf=18, cover=3.2),
+    "短版": Delivery(start=2, end=6, size=(1080, 1080), cover=3),
+    "审片版": Delivery("review"),
+}
+
+if ui.edition == "审片版":
+    # 在这里声明只在审片版出现的图层或改变脚本逻辑。
+    pass
+```
+
+键名用不带路径和扩展名的文件名。时间按成片绝对秒数，封面帧须落在该版本区间内。size 将完整合成等比放进目标画布，空白使用工程背景色。review 预设仍限制最高 540p。精确布局用 `ui.edition` 编程调整，普通预览和单次导出时值为 None。各版本应保持时间基准和已保存对象引用有效。未声明 DELIVERIES 时提供发布版和审片版。
+
+在「工程设置 / 导出 → 多版本交付」勾选条目，结果可单独下载，失败项可重试。命令行在作品目录执行 `cutrepo deliver --list` 查看方案，`cutrepo deliver 短版 发布版` 只交付指定版本，`cutrepo deliver` 导出全部。按顺序独立构建，各自输出到 output/，遇重名另存，单条失败保留其他成功结果。导出期间请保持脚本和素材稳定。

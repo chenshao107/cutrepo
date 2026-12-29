@@ -160,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
             path = self.session.store.cache / self.path[1:]
             if path.is_file():
                 return self.reply(path.read_bytes(), 'image/webp')
-        if re.fullmatch(r'/[0-9]+[.]motion[.]json', self.path):
+        if re.fullmatch(r'/[0-9]+[.](?:motion|strip)[.]json', self.path):
             path = self.session.store.cache / self.path[1:]
             if path.is_file():
                 return self.reply(path.read_bytes())

@@ -150,6 +150,10 @@ def export(args, parser, project, source, stack, cache):
             return deliver(clip, dest, options)
         if clip.h > height:
             clip = clip.resized(height=height)
+        if args.interactive:
+            from .overview import Overview
+            overview = Overview(edit)
+            clip = overview.observe(clip)
         # VS Code's integrated browser decodes H.264 but can silently drop AAC.
         audio, suffix = 'libmp3lame', '.tmp.mp3'
         clip.write_videofile(str(dest), codec='libx264', audio_codec=audio,
@@ -159,6 +163,7 @@ def export(args, parser, project, source, stack, cache):
                                             '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'],
                              logger=None)
         if args.interactive:
+            overview.save(dest.with_suffix(".strip.json"))
             t = min(clip.duration*.42, max(0, clip.duration-1/clip.fps))
             cover = preview_image(clip, t)
             cover.thumbnail((480, 270))
@@ -169,7 +174,7 @@ def export(args, parser, project, source, stack, cache):
         key = plate_key(main.build, source, edit, args, cache.controls)
         if key is not None:
             key = (key, height, options.canvas.background)
-        info = cache.files('plate', key, [dest, dest.with_suffix('.jpg')], encode)
+        info = cache.files('plate', key, [dest, dest.with_suffix('.jpg'), dest.with_suffix('.strip.json')], encode)
     else:
         info = encode()
     if args.preview and info:

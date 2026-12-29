@@ -214,6 +214,20 @@ def check(root, browser, url):
     page.on("pageerror", lambda error: print("Browser error", error))
     check_compact_tracks(page)
     check_layers(root, page)
+    page.click('[data-mode="all"]')
+    page.click('.make-group summary')
+    for box in page.locator('.make-group input[type="checkbox"]').all():
+        box.check()
+    page.click('.make-group button')
+    page.wait_for_selector('.track-group .layer-row')
+    page.click('.track-group summary')
+    assert not page.locator('.track-group .layer-row').first.is_visible()
+    page.click('.track-group summary')
+    page.click('.track-group button:text("隐藏并静音")')
+    page.wait_for_selector('.track-group button:text("显示并恢复声音")')
+    page.click('.track-group button:text("解组")')
+    page.wait_for_selector('.track-group', state='detached')
+    print('PASS group, collapse, hide and ungroup')
     assert page.locator('.field').count() == 7
     assert page.locator('.field:visible').count() == 0
     assert page.locator('.object:visible').count() == 3

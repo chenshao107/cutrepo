@@ -158,6 +158,28 @@ def select(key, label, options, default):
 
 layers = []
 sounds = []
+object_groups = {}
+_active_group = None
+
+
+@contextmanager
+def group_object(id, name):
+    """Group editable tracks without changing their rendering order or clocks."""
+    global _active_group
+    _check_track(id, name)
+    if _active_group is not None:
+        raise ValueError('暂不支持嵌套编组')
+    _object_ids.add(id)
+    _active_group = id
+    start, sound = len(layers), len(sounds)
+    try:
+        yield
+        members = [item.id for item in layers[start:] + sounds[sound:]]
+        if not members:
+            raise ValueError('空编组')
+        object_groups[id] = dict(name=name, members=members)
+    finally:
+        _active_group = None
 
 
 def source(key, label, default, *, language='text'):

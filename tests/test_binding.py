@@ -56,3 +56,52 @@ class BindingTest(unittest.TestCase):
         self.assertEqual(self.color(21), before)
         self.assertEqual(self.p.layers[1]['clipId'], clone.id)
         self.assertEqual(len(Mixer(self.p, None).spans), 3)
+
+    def test_groups_and_locked_atomicity(self):
+        p = self.p
+        p.group('effect', 'Effect', ['sfx', 'lens'])
+        p.transform_group('effect', dx=4, dy=1, scale=2, frames=1, hidden=True)
+        self.assertEqual(p.objects['lens'].transform.x, 20)
+        self.assertEqual(p.objects['sfx'].timing.start, 3)
+        self.assertEqual(self.color(15), 0)
+        self.assertFalse(Mixer(p, None).spans)
+        self.assertTrue(p.objects['lens'].appearance.visible)
+        clone = p.duplicate('effect')
+        p.transform_group(clone.id, hidden=False)
+        self.assertGreater(self.color(15), 0)
+        self.assertEqual(len(Mixer(p, None).spans), 1)
+        p.update('lens', locked=True)
+        with self.assertRaises(ValueError):
+            p.transform_group('effect', frames=2)
+        self.assertEqual(p.objects['sfx'].timing.start, 3)
+        p.update('lens', locked=False)
+        with self.assertRaises(ValueError):
+            p.transform_group('effect', scale=100, frames=2)
+        self.assertEqual(p.objects['sfx'].timing.start, 3)
+        p.ungroup(clone.id)
+        self.assertNotIn(clone.id, p.groups)
+
+    def test_script_groups_persist_and_reject_mixed_time_move(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as root:
+            Path(root, 'main.py').write_text("""
+from moviepy import ColorClip
+from cutrepo import ui, clip
+from PIL import Image
+with ui.group_object("badge", "Badge"):
+    ui.layer("label", "Label", Image.new("RGB", (4, 4)), anchor=clip("clip_0"))
+    ui.layer("bg", "BG", Image.new("RGB", (6, 6)), anchor="output")
+def build():
+    return ColorClip((32, 20), color=(0, 0, 0), duration=2).with_fps(10)
+""")
+            p = Project.open(root)
+            self.assertEqual(p.groups['badge']['members'], ['label', 'bg'])
+            with self.assertRaises(ValueError):
+                p.transform_group('badge', frames=2)
+            p.transform_group('badge', dx=4, hidden=True)
+            dup = p.duplicate('badge')
+            p.save()
+            q = Project.open(root)
+            self.assertTrue(q.groups[dup.id]['hidden'])
+            self.assertEqual(q.objects['bg'].transform.x, 20)
+            self.assertTrue(q.layers[0]['groupHidden'])

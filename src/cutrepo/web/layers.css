@@ -529,3 +529,22 @@
 }
 .layer-item .stack-actions svg { width: 14px; height: 14px; }
 #hierarchy:has(.layer-item:not([hidden])) #empty { display: none; }
+
+.make-group, .track-group {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.make-group { order: -100000; }
+.make-group summary, .track-group summary { cursor: pointer; padding: 3px; }
+.make-group label { display: block; margin: 5px 0; }
+.make-group input { max-width: 100%; }
+.track-group:not(:has(.layer-item:not([hidden]))) { display: none; }
+.group-actions, .group-members { display: flex; gap: 3px; flex-wrap: wrap; }
+.group-members { flex-direction: column; }
+.group-actions button, .track-group form button { font-size: 11px; padding: 5px; }
+.track-group form { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 6px 0; }
+.track-group form input { width: 100%; min-width: 0; }
+.track-group form button { grid-column: span 2; }

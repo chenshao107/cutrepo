@@ -31,7 +31,7 @@ def layer_data(project):
                 settings=project.settings.values(), fpsLocked=project.fps_locked)
 
 
-EDIT_ROUTES = {'/settings', '/defaults', '/export', '/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
+EDIT_ROUTES = {'/groups', '/settings', '/defaults', '/export', '/layers', '/stickers', '/timeline', '/sequence', '/parameters'}
 
 
 class Session:
@@ -229,6 +229,25 @@ class Session:
             status['delivery'] = dict(busy=True)
             Thread(target=self.export, args=(project,), daemon=True).start()
             return result
+        elif path == '/groups':
+            op = data['op']
+            if op == 'create':
+                from uuid import uuid4
+                key = 'group_' + uuid4().hex
+                project.group(key, data['name'], data['members'])
+            else:
+                key = data['group']
+                if key not in project.groups:
+                    raise ValueError('未知编组')
+                if op == 'duplicate':
+                    key = project.duplicate(key).id
+                elif op == 'transform':
+                    project.transform_group(key, **data['changes'])
+                elif op == 'ungroup':
+                    project.ungroup(key)
+                else:
+                    raise ValueError('未知编组操作')
+            result['selected'] = project.groups[key]['members'][0] if key in project.groups else None
         elif path == '/stickers':
             if 'remove' in data or 'duplicate' in data:
                 key = data.get('remove', data.get('duplicate'))

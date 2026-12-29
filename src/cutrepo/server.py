@@ -110,7 +110,8 @@ class Handler(BaseHTTPRequestHandler):
                 if 'meta' in status:
                     try:
                         project = self.session.display_project()
-                        data['meta'] = dict(status['meta'], layers=project.layers, audio=project.audio)
+                        data['meta'] = dict(status['meta'], layers=project.layers, audio=project.audio,
+                                            objectGroups=project.groups)
                         data.update(layer_data(project))
                     except (ValueError, TypeError, KeyError, OSError) as exc:
                         data.update(error=str(exc), layerError=True)

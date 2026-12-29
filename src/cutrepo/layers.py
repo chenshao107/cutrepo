@@ -327,6 +327,8 @@ class Stack:
     def apply(self, clip, *, project):
         ordered = []
         for info in project.layers:
+            if info.get("groupHidden"):
+                continue
             v = project.values[info["id"]]
             if info.get("imported"):
                 layer = Layer(info["id"], info["name"], None, anchor=info["anchor"])

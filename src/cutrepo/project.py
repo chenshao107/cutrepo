@@ -177,6 +177,96 @@ class Project:
                 raise ValueError(f'{key} 缺少原型 {ref["prototype"]}，请恢复脚本定义')
             self._track(prototypes[ref['prototype']], key, ref['name'])
 
+        self._index_groups()
+
+    def _index_groups(self):
+        self.groups = {}
+        declarations = self._meta.get('objectGroups', {})
+        extra = self._data.get('groups', {})
+        if declarations.keys() & extra.keys():
+            raise ValueError('编组 ID 与脚本重复')
+        for key, spec in {**declarations, **extra}.items():
+            members = [k for k in spec['members'] if k in self._tracks]
+            if not members:
+                continue
+            obj = self._register(key, 'group', spec['name'])
+            hidden = key in self._data.get('hiddenGroups', [])
+            self.groups[key] = dict(name=obj.name, members=members, hidden=hidden,
+                                    scripted=key in declarations)
+            for k in members:
+                item = self._tracks[k]
+                if 'parent' in item:
+                    raise ValueError(f'{k} 已属于其他组')
+                item.update(parent=key, groupHidden=hidden)
+
+    def group(self, key, name, members):
+        members = list(members)
+        if (not isinstance(key, str) or not key.strip() or key in self.objects
+                or key in self._meta.get('objectGroups', {}) or key in self._data.get('groups', {})
+                or not isinstance(name, str) or not name.strip() or not members
+                or len(set(members)) != len(members)
+                or any(k not in self._tracks or 'parent' in self._tracks[k] for k in members)):
+            raise ValueError('请使用唯一组名和未编组的图层或声音')
+        self._data.setdefault('groups', {})[key] = dict(name=name, members=members)
+        self._index()
+        return self.objects[key]
+
+    def ungroup(self, key):
+        if self.groups[key]['scripted']:
+            raise ValueError('请在脚本中解除此组')
+        del self._data['groups'][key]
+        self._hide_group(key, False)
+        self._index()
+
+    def _hide_group(self, key, hidden):
+        state = set(self._data.get('hiddenGroups', []))
+        if hidden:
+            state.add(key)
+        else:
+            state.discard(key)
+        self._data['hiddenGroups'] = sorted(state)
+
+    def transform_group(self, key, *, dx=0, dy=0, scale=1, frames=0, hidden=None):
+        """Apply a single edit to the children, preserving individual adjustments."""
+        members = self.groups[key]['members']
+        if (type(frames) is not int or (hidden is not None and type(hidden) is not bool)
+                or not all(type(v) in (int, float) and abs(v) <= 1e8 for v in (dx, dy, scale))
+                or scale <= 0):
+            raise ValueError('组变换参数无效')
+        if any(self.values[k]['locked'] for k in members):
+            raise ValueError('请先解锁组内成员')
+        clocks = {(t['anchor'], t.get('clipId')) for t in map(self._tracks.get, members)}
+        if frames and len(clocks) != 1:
+            raise ValueError('不同时钟不能一起移动时间')
+        visuals = [self.values[k] for k in members if 'x' in self.values[k]]
+        if visuals:
+            cx, cy = (sum(v[axis] for v in visuals) / len(visuals) for axis in ('x', 'y'))
+        changes = {}
+        for k in members:
+            v = self.values[k]
+            patch = {}
+            if frames:
+                patch.update(start=v['start'] + frames, end=v['end'] + frames)
+            if 'x' in v and (dx or dy or scale != 1):
+                patch.update(x=cx + (v['x']-cx)*scale + dx, y=cy + (v['y']-cy)*scale + dy,
+                             scale=v['scale']*scale)
+            if patch:
+                self._check(self._tracks[k], dict(v, **patch))
+                changes[k] = patch
+        for k, patch in changes.items():
+            self.update(k, **patch)
+        if hidden is not None:
+            self._hide_group(key, hidden)
+            self._index()
+
+    def _copy_group(self, key, members):
+        clone = 'group_' + uuid.uuid4().hex
+        original = self.groups[key]
+        self._data.setdefault('groups', {})[clone] = dict(
+            name=original['name'] + ' · 副本', members=members)
+        self._hide_group(clone, original['hidden'])
+        return clone
+
     def sources(self, key, *, cue=None, text=None):
         """Resolve a saved instance, not the browser's path or an unsaved draft."""
         if text is not None:
@@ -373,16 +463,24 @@ class Project:
             i = old.ids.index(key)
             clone = self.edit('duplicate', id=key)
             if with_attached:
+                attached = {}
                 for item in list(self._tracks.values()):
                     base = old.local_zero(i, item)
                     if item['anchor'] == 'clip' and base is not None:
-                        self._copy_track(item['id'], clipId=clone.id,
-                                         clipOffset=base - old.segments[i][0])
+                        copied = self._copy_track(item['id'], clipId=clone.id,
+                                                  clipOffset=base - old.segments[i][0])
+                        if 'parent' in item:
+                            attached.setdefault(item['parent'], []).append(copied)
+                for parent, members in attached.items():
+                    self._copy_group(parent, members)
                 self._index()
             return self.objects[clone.id]
         if with_attached:
             raise ValueError('只有主轨片段可连同绑定对象复制')
-        clone = self._copy_track(key)
+        if obj.kind == 'group':
+            clone = self._copy_group(key, [self._copy_track(k) for k in self.groups[key]['members']])
+        else:
+            clone = self._copy_track(key)
         self._index()
         return self.objects[clone]
 

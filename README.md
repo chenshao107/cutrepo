@@ -756,3 +756,15 @@ def build():
 用 `from cutrepo import clip`，在 `ui.layer`、`ui.html`、`ui.svg`、`ui.video`、`ui.audio` 里传 `anchor=clip("sales")`。此时 start 和 end 是该片段初始入点后的秒数，网页和对象 timing 显示局部帧。向内修剪会裁去相应内容，切开后动画和淡入淡出继续原来的进度。没有保留的区间不播放，对象和手调值仍在。
 
 普通主轨副本不携带这类对象。Python 中用 `p.duplicate("sales", with_attached=True)` 复制独立的绑定对象。用 `p.save()` 保存。需要每次出现都重复的效果继续用 `anchor="source"`，固定成片位置用 `anchor="output"`。
+
+### 编组调整图层和声音
+
+```python
+from cutrepo import ui, clip
+
+with ui.group_object("sales_fx", "弹幕放大镜"):
+    ui.layer("arrow", "箭头", "arrow.png", anchor=clip("sales"), start=2, end=4)
+    ui.audio("ding", "提示音", "ding.wav", anchor=clip("sales"), start=2)
+```
+
+在网页「图层与音频」里可新建、折叠或复制组，应用组变换和整组隐藏。组内仍按全局 z 合成，成员可以独立编辑。Python 对应 `p.group("fx", "提示", ["arrow", "ding"])`（仅未编组成员）、`p.transform_group("sales_fx", dx=-10, scale=1.1, frames=2)`、`p.duplicate("sales_fx")` 和 `p.save()`。缩放以可视成员中心点的平均位置为中心，一次性写回成员变换。整组隐藏同时关闭声音，重新显示时保留原有单项状态。组内有锁定对象时不能整体变换，时间依据不同只能调空间和显隐。当前为单层编组，脚本定义的组在脚本中解除，网页或 Python 新建的组可用 `p.ungroup(id)`。参数分栏仍用 ui.group。

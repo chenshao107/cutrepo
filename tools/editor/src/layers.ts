@@ -1,3 +1,4 @@
+import { groupTree, type GroupEdit } from "./groups";
 import { readOnly } from "./preview";
 import { $, errorMessage } from "./dom";
 import { setupAudio, setupAudioPanel, waveform } from "./audio";
@@ -56,6 +57,7 @@ function bindProperty(input: HTMLInputElement) {
   return { input, key };
 }
 type CatalogEdit =
+  | GroupEdit
   | { remove: string }
   | { duplicate: string }
   | { image: string; name: string; anchor: string; start: number };
@@ -583,8 +585,8 @@ export function setupLayers({
       if (item.group.hidden === listed) item.group.hidden = !listed;
       if (listed) visible++;
       if (item.kind === "audio" || "muted" in v) continue;
-      item.box.hidden = !here || !v.visible;
-      if (span >= 0 && v.visible && item.media) paintMedia(item, f, v, span);
+      item.box.hidden = !here || !v.visible || !!item.groupHidden;
+      if (span >= 0 && v.visible && !item.groupHidden && item.media) paintMedia(item, f, v, span);
       if (active && item.animated) position(item, pose(item, f));
       item.box.classList.toggle(
         "chosen",
@@ -667,7 +669,7 @@ export function setupLayers({
       item.row.setAttribute("aria-pressed", String(selection === item.id));
       item.row.classList.toggle("modified", !same(v, saved[item.id]));
       item.lane.classList.toggle("chosen", selection === item.id);
-      item.lane.classList.toggle("dim", !enabled(v));
+      item.lane.classList.toggle("dim", !!item.groupHidden || !enabled(v));
       item.spans = spans(item);
       item.occupied = item.spans;
       if (item.kind !== "audio") {
@@ -1257,8 +1259,9 @@ export function setupLayers({
     list.replaceChildren();
     lanes.replaceChildren();
     overlay.replaceChildren();
+    const parents = groupTree(list, m, changeCatalog);
     items = [...m.layers, ...(m.audio ?? [])].map((info, index): Track => {
-      const group = el("div", "layer-item", list);
+      const group = el("div", "layer-item", parents.get(info.parent ?? "") ?? list);
       const row = el("button", "layer-row", group);
       row.dataset.layer = info.id;
       const desc = el("span", "", row);
@@ -1398,13 +1401,17 @@ export function setupLayers({
   // Adding or removing an asset changes the project immediately. Keep the
   // decoded video and the current playhead while refreshing just the layers.
   async function changeCatalog(body: CatalogEdit) {
-    if (blocked || dirty() || !version) return;
+    if (blocked || !version) return;
+    if (dirty()) {
+      $("png-message").textContent = "请先应用或放弃图层调整";
+      return;
+    }
     video.pause();
     saving = true;
     block(true);
     $("png-message").textContent = "更新轨道…";
     try {
-      const response = await fetch("./stickers", {
+      const response = await fetch("op" in body ? "./groups" : "./stickers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version, revision, ...body }),
@@ -1413,6 +1420,7 @@ export function setupLayers({
         throw Error(
           response.status === 409
             ? "请等待工程更新后重试"
+            : "op" in body ? "编组失败，请检查锁定、时间基准和取值范围"
             : "请使用有效的静态 PNG（最多 1600 万像素）",
         );
       const { selected: id }: { selected: string | null } = await response.json();
@@ -1421,7 +1429,7 @@ export function setupLayers({
       controls.clear();
       selection = id;
       load(s);
-      $("png-message").textContent = id
+      $("png-message").textContent = "op" in body ? "编组已更新" : id
         ? "duplicate" in body
           ? "已复制 · 可独立调整"
           : "已添加 · 从播放头起最多 3 秒"

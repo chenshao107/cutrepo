@@ -78,6 +78,8 @@ export interface AudioInfo {
   path: string;
   prototype: string;
   anchor: "source" | "output" | "clip";
+  parent?: string;
+  groupHidden?: boolean;
   clipId?: string;
   clipOffset?: number;
   defaults: AudioStyle;
@@ -128,6 +130,8 @@ export interface LayerInfo {
   index?: number;
   prototype: string;
   anchor: "source" | "output" | "clip";
+  parent?: string;
+  groupHidden?: boolean;
   clipId?: string;
   clipOffset?: number;
   defaults: WireStyle;
@@ -156,6 +160,7 @@ export interface Metadata {
   size: [number, number];
   canvas: [number, number];
   controls: Control[];
+  objectGroups?: Record<string, { name: string; members: string[]; hidden: boolean; scripted: boolean }>;
   layers: LayerInfo[];
   audio?: AudioInfo[];
   audioClock?: { rate: number; block: number };

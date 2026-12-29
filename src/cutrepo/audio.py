@@ -142,7 +142,7 @@ class Mixer:
         fps = edit.fps
         for item in project.audio:
             style = project.values[item['id']]
-            if style['muted'] or not style['volume']:
+            if item.get('groupHidden') or style['muted'] or not style['volume']:
                 continue
             a, b = style['start'] / fps, style['end'] / fps
             ranges = edit.project(a, b, item) if item['anchor'] != 'output' else [(a, b, 0)]

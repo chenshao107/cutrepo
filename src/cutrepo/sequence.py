@@ -27,7 +27,7 @@ def shot(id, source, start=0, end=None, *, crop=None, audio=True):
 def _entry(key, clip, offset):
     _, _, path, (first, stop, fps, *_) = clip._cutrepo_media
     return dict(id=key, path=os.path.relpath(path), first=first, offset=offset,
-                end=offset + stop - first)
+                end=offset + stop - first, available=clip._cutrepo_frames)
 
 
 def provenance(clip):
@@ -43,6 +43,10 @@ def provenance(clip):
     if (clip.frame_function is not frame or fps != clip.fps or
             abs(clip.duration * fps - shots[-1]['end']) > 1e-6):
         return []
+    if (clip.mask is not None or getattr(clip.audio, 'frame_function', None) is not
+            (clip._cutrepo_sound if info else clip._cutrepo_media[1])):
+        # Keep visual provenance, but never replace custom sound or masks.
+        return [{k: v for k, v in s.items() if k != 'available'} for s in shots]
     return shots
 
 
@@ -76,14 +80,17 @@ class Sequence:
                 clips[active].close()
                 active = None
 
-        def picture(t):
+        def view(i, t):
             nonlocal active
-            f = min(length-1, max(0, math.floor(t*fps + 1e-7)))
-            i = bisect_right(offsets, f) - 1
             if active != i:
                 close()
                 active = i
-            return clips[i].get_frame((f-offsets[i])/fps)
+            return clips[i].get_frame(t)
+
+        def picture(t):
+            f = min(length-1, max(0, math.floor(t*fps + 1e-7)))
+            i = bisect_right(offsets, f) - 1
+            return view(i, (f-offsets[i])/fps)
 
         def samples(t):
             tt = np.atleast_1d(t)
@@ -106,4 +113,7 @@ class Sequence:
         if any(c.audio is not None for c in clips):
             result.audio = AudioClip(duration=duration, fps=RATE)
             result.audio.nchannels, result.audio.frame_function = 2, samples
+        result._cutrepo_sound = getattr(result.audio, 'frame_function', None)
+        result._cutrepo_views = {s.id: (lambda t, i=i: view(i, t), clips[i].audio)
+                                 for i, s in enumerate(self.shots)}
         return result

@@ -17,7 +17,7 @@ from .worker import Worker, terminate
 def plate(state):
     track = state['timeline']
     visual = {k: v for k, v in state.get('settings', {}).items() if k not in ('crf', 'preset')}
-    return (visual, state['parameters'], timeline.Timeline.from_data(track).document() if track else None)
+    return (visual, state['parameters'], track or None)
 
 
 def atomic_json(path, value):
@@ -292,7 +292,7 @@ class Session:
                 project.set_parameter(key, value)
         elif path in ('/timeline', '/sequence'):
             existing = {k for row in project.timeline.bindings for k in row}
-            project.set_timeline(timeline.Timeline(**data['timeline']))
+            project.set_timeline(timeline.Timeline.from_data(data['timeline'], project.timeline.shots))
             pending = data.get('attachments', {})
             if pending.keys() & existing:
                 raise ValueError('不能将副本绑定到已有片段')

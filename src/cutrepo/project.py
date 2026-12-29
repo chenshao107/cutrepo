@@ -508,7 +508,7 @@ class Project:
     def set_timeline(self, edit):
         if (edit.fps, edit.frames) != (self.timeline.fps, self.timeline.frames):
             raise ValueError('时间基准不匹配')
-        edit.shots = self.timeline.shots
+        edit = Timeline.from_data(edit.data(), self.timeline.shots)
         self.timeline = edit
         self._data['timeline'] = edit.document()
         self._index()
@@ -547,7 +547,7 @@ class Project:
             for key, offset in tracks.items():
                 item = self._tracks[key]
                 if (item['anchor'] != 'clip' or type(offset) is not int
-                        or abs(offset) > self.timeline.frames):
+                        or abs(offset) > max([self.timeline.frames] + [s.get('available', 0) for s in self.timeline.shots])):
                     raise ValueError('副本绑定无效')
                 copied = self._copy_track(key, clipId=target, clipOffset=offset)
                 if 'parent' in item:

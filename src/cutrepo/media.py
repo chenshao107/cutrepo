@@ -70,6 +70,8 @@ class MediaSource:
             clip.audio = _soundtrack(self.path, first / fps, duration)
         clip._cutrepo_media = (clip.frame_function, getattr(clip.audio, 'frame_function', None),
                                self.path, (first, stop, fps, crop, size, audio))
+        clip._cutrepo_frames = reader.frames
+        clip._cutrepo_views = {'clip_0': (clip.frame_function, clip.audio)}
         return clip
 
 

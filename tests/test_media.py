@@ -51,7 +51,7 @@ def build():
         p = Project.open(self.root)
         self.assertEqual(p.timeline.ids, ['cold', 'sales'])
         with self.assertRaises(ValueError):
-            p.edit('trim', id='sales', start=3, end=9)
+            p.edit('trim', id='sales', start=-6, end=9)
         self.assertIsNone(p.timeline.document())
         copy = p.duplicate('sales')
         p.edit('move', id=copy.id, index=0)
@@ -62,6 +62,70 @@ def build():
         self.assertEqual(list(q.timeline.occurrences('original.mp4', 12)), [2, 12])
         q.edit('reset')
         self.assertEqual(q.timeline.ids, ['cold', 'sales'])
+
+    def test_ripple_restores_recording_past_both_cuts(self):
+        from cutrepo import Sequence, shot
+        story = Sequence([shot("a", self.source, .2, .6, audio=False),
+                          shot("b", self.source, 1.2, 1.6)])
+        with story.compose(fps=10) as video, self.source.clip(fps=10) as ref:
+            edit = Timeline.for_clip(video, state={'timeline': None})
+            edit, _ = edit.edit('trim', id='a', start=-2, end=7)
+            edit, _ = edit.edit('trim', id='b', start=2, end=11)
+            self.assertEqual(edit.offsets, [0, 9])
+            self.assertEqual(edit.origin(8)['frame'], 8)
+            self.assertEqual(edit.origin(9)['frame'], 10)
+            self.assertIsNone(edit.source_time(.8))
+            self.assertEqual(list(edit.occurrences(edit.shots[1]['path'], 10)), [9])
+            np.testing.assert_allclose(list(edit.project(.4, .6)), [(1.1, 1.3, .7)])
+            self.assertEqual(list(edit.project(0, .2, dict(anchor='clip', clipId='b')))[0][0], 1.1)
+            cut = edit.apply(video)
+            marker = Layer('marker', 'Marker', Image.new('RGB', (8, 8), 'red'),
+                           start=.4, end=.6, anchor='source')
+            stack = Stack([marker], edit, video.size, self.root)
+            self.addCleanup(stack.close)
+            project = Project(dict(layers=stack.meta, timeline=edit.data(), audio=[], controls=[]),
+                              (dict(images=[], overrides={}, removed=[], copies={}), 'test'))
+            composed = stack.apply(cut, project=project)
+            np.testing.assert_array_equal(composed.get_frame(.6), ref.get_frame(.6))
+            self.assertEqual(list(composed.get_frame(1.1)[32, 48]), [255, 0, 0])
+            for f in [0, 1, 7, 8, 9, 17]:
+                np.testing.assert_array_equal(cut.get_frame(f/10), ref.get_frame((f+(f>=9))/10))
+            times = np.arange(0, 1.8, .001)
+            audio = cut.audio.get_frame(times)
+            self.assertEqual(abs(audio[:900]).max(), 0)
+            np.testing.assert_allclose(audio[900:], ref.audio.get_frame(times[900:] + .1))
+            split, key = edit.edit('split', start=1)
+            copy, key = split.edit('duplicate', id=key)
+            self.assertEqual(copy.origin(9)['frame'], 1)
+            self.assertEqual(copy.owners, ['a', 'a', 'a', 'b'])
+            self.assertEqual(Timeline.from_data(copy.document(), edit.shots).data(), copy.data())
+            with self.assertRaises(ValueError):
+                edit.edit('trim', id='b', start=2, end=13)
+
+    def test_direct_media_extension_with_canvas(self):
+        (self.root/'main.py').write_text("""
+from cutrepo import Canvas, MediaSource
+canvas = Canvas(128, 128, 10)
+def build():
+    return MediaSource('original.mp4').clip(.3, .8, fps=10, crop=(0, 0, 48, 64))
+""")
+        p = Project.open(self.root)
+        p.objects['clip_0'].timing.in_point = -3
+        p.objects['clip_0'].timing.out_point = 12
+        p.save()
+        q = Project.open(self.root)
+        self.assertEqual(q.timeline.origin(14)['frame'], 14)
+        export = self.root/'extended.mp4'
+        subprocess.run([sys.executable, '-m', 'cutrepo', 'render', export],
+                       cwd=self.root, check=True, capture_output=True)
+        with MediaSource(export).clip(fps=10) as result:
+            self.assertEqual(result.size, (128, 128))
+            self.assertEqual(result.duration, 1.5)
+            self.assertGreater(abs(result.audio.get_frame(np.arange(1.1, 1.4, .001))).max(), .03)
+        with self.source.clip(.3, .8, fps=10) as base:
+            opaque = Timeline.for_clip(base.without_audio(), state={'timeline': None})
+            with self.assertRaises(ValueError):
+                opaque.edit('trim', id='clip_0', start=-1, end=5)
 
     def test_export_bound_group_only_on_original_occurrence(self):
         # Blue intro from a second file. The hook and the original both show

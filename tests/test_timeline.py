@@ -23,7 +23,8 @@ class TimelineTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t.edit(op, id=key, delta=n)
         self.assertEqual(t.segments, [[3, 15], [24, 35]])
-        t.shots = [dict(offset=0, end=15), dict(offset=15, end=60)]
+        t = Timeline(10, 60, t.segments, t.ids, shots=[
+            dict(id='left', offset=0, end=15), dict(id='right', offset=15, end=60)])
         with self.assertRaises(ValueError):
             t.edit('roll', id='a', delta=1)
 

@@ -359,7 +359,10 @@ class Stack:
             edit = project.timeline
             i = bisect_right(edit.offsets, out) - 1
             src = edit.segments[i][0] + out - edit.offsets[i]
+            lo, hi = edit.window(i)
             for layer, values, info in ordered:
+                if info['anchor'] == 'source' and not lo <= src < hi:
+                    continue
                 base = edit.local_zero(i, info)
                 if base is None:
                     continue

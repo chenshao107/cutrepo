@@ -35,7 +35,10 @@ def build(edition=None):
         effective = defaults.updated(patch)
         shots = provenance(source) if getattr(source, "fps", None) == effective.canvas.fps else []
         if explicit or effective.canvas != declared:
-            source = effective.canvas.fit(source)
+            raw = source
+            source = effective.canvas.fit(raw)
+            if source is not raw and shots:
+                source._cutrepo_unfitted = (raw, effective.canvas)
         edit = Timeline.for_clip(source, state=state[0], shots=shots)
         canvas = list(map(int, source.size))
         stack = layers.Stack(ui.layers, edit, canvas, store.root)

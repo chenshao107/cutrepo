@@ -8,6 +8,6 @@
 
 ```bash
 node --test test.js
-vsce package --no-dependencies --allow-missing-repository --skip-license
+vsce package --no-dependencies
 code --install-extension ./cutrepo-scm-0.1.0.vsix
 ```

@@ -1,6 +1,6 @@
 # CutRepo
 
-[English](README.en.md) · [快速开始](#快速开始) · [示例工程](#示例工程) · [使用手册](#使用手册)
+[English](README.en.md) · [快速开始](#快速开始) · [示例工程](#示例工程) · [使用手册](#使用手册) · [MIT 许可](LICENSE)
 
 **让 Coding Agent 用 Python 写剪辑逻辑，在浏览器里亲手调效果。**
 
@@ -77,3 +77,9 @@ cutrepo open .
 | 定义控件、字幕、动画、视频叠加和独立音轨 | [Python 与图层](docs/effects.md) |
 | 设置画布、优化预览、检查响度、多版本交付 | [渲染与交付](docs/rendering.md) |
 | 修改引擎、构建前端、运行测试 | [开发指南](docs/development.md) |
+
+## 许可证
+
+CutRepo 的代码和文档使用 [MIT 许可证](LICENSE)。可以商用、修改和分发。分发软件副本或其中的实质性部分时，请保留版权和许可声明。
+
+第三方依赖沿用各自的许可证，前端依赖的声明见 [editor.js 文件头](src/cutrepo/web/editor.js)。使用 CutRepo 剪辑视频不会改变原片、音乐或贴图的授权范围。

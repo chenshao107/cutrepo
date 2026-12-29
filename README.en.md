@@ -1,6 +1,6 @@
 # CutRepo
 
-[中文](README.md) · [Examples](#examples) · [Development](docs/development.md)
+[中文](README.md) · [Examples](#examples) · [Development](docs/development.md) · [MIT License](LICENSE)
 
 **Write video edits in Python with a coding agent. Fine-tune them in a local browser.**
 
@@ -65,3 +65,9 @@ Run `cutrepo open examples/cuts` from the repository root, or substitute another
 | [Layout](examples/layout/main.py) | Position an HTML card and SVG arrow independently |
 
 For Layout, install the optional dependencies in the activated environment with `python -m pip install -e '.[html]'` and `python -m playwright install chromium`. The [full manual](README.md#使用手册) is currently in Chinese.
+
+## License
+
+CutRepo code and documentation are available under the [MIT License](LICENSE). Commercial use, modification and distribution are permitted. Include the copyright and permission notices in copies or substantial portions of the software.
+
+Third-party dependencies retain their own licenses. The [editor bundle](src/cutrepo/web/editor.js) includes attribution in its header. Editing with CutRepo does not change your rights to footage, music or other assets.

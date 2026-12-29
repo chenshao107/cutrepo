@@ -1,8 +1,10 @@
 {
   "name": "cutrepo-scm",
+  "license": "MIT",
   "displayName": "CutRepo · Git",
   "description": "Open the project in VS Code Source Control from the local CutRepo editor.",
   "publisher": "cutrepo",
+  "repository": { "type": "git", "url": "https://github.com/chenshao107/cutrepo.git", "directory": "tools/vscode-scm" },
   "version": "0.1.0",
   "engines": { "vscode": "^1.85.0" },
   "main": "./extension.js",

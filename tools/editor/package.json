@@ -1,5 +1,6 @@
 {
   "name": "cutrepo-editor",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit",

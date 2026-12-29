@@ -118,6 +118,10 @@ class Project:
         return obj
 
     @property
+    def deliveries(self):
+        return deepcopy(self._meta.get('deliveries', {}))
+
+    @property
     def candidates(self):
         from .candidates import resolve
         edits = self._data.get('candidates', {})

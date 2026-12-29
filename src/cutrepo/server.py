@@ -91,8 +91,14 @@ class Handler(BaseHTTPRequestHandler):
                     if path.is_file():
                         return self.reply(path.read_bytes(), 'image/jpeg')
             return self.send_error(404)
-        if self.path == '/export':
-            name = status.get('delivery', {}).get('file')
+        batch = re.fullmatch(r'/export/([0-9]{1,6})/(file|cover)', self.path)
+        if self.path == '/export' or batch:
+            job = status.get('delivery', {})
+            name = job.get('file')
+            if batch:
+                rows = job.get('results', [])
+                i = int(batch[1])
+                name = rows[i].get(batch[2]) if i < len(rows) else None
             folder = self.session.store.root / 'output'
             if name and not folder.is_symlink():
                 path = folder / name
@@ -148,9 +154,11 @@ class Handler(BaseHTTPRequestHandler):
             if start > end:
                 return self.send_error(416)
             self.send_response(206 if match else 200)
-            self.send_header('Content-Type', 'video/x-matroska' if path.suffix == '.mkv' else 'video/mp4')
+            mime = {'.png': 'image/png', '.mkv': 'video/x-matroska'}
+            self.send_header('Content-Type', mime.get(path.suffix, 'video/mp4'))
             if download:
-                self.send_header('Content-Disposition', f'attachment; filename="{path.name}"')
+                from urllib.parse import quote
+                self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(path.name))
             self.send_header('Accept-Ranges', 'bytes')
             if match:
                 self.send_header('Content-Range', f'bytes {start}-{end}/{size}')

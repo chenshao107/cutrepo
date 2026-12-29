@@ -142,6 +142,13 @@ def browser_check(page, url, root):
     page.click('#project-export')
     page.wait_for_function("document.querySelector('#delivery-file').textContent.includes('(2)')")
     assert page.evaluate('video.src') == src
+    page.click('#editions summary')
+    page.check('#edition-options input[value="方形"]')
+    page.click('#edition-export')
+    page.wait_for_selector('#edition-results a', timeout=45000)
+    assert page.request.get(url+'export/0/file').body() == (root/'output/方形.mp4').read_bytes()
+    assert page.request.get(url+'export/0/cover').body() == (root/'output/方形.png').read_bytes()
+    assert not (root/'output/横屏.mp4').exists()
     page.click('#checkpoints summary')
     page.click('#checkpoint-git')
     page.wait_for_function("document.querySelector('#checkpoint-git-status').textContent.includes('已发送')")
@@ -189,7 +196,8 @@ if __name__ == '__main__':
         subprocess.run([FFMPEG_BINARY, '-v','error','-f','lavfi','-i','color=red:s=160x90:d=1',
                         '-c:v','libx264',str(root/'source.mp4')],check=True)
         (root/'main.py').write_text(SCRIPT + """
-from cutrepo import Candidate, shot
+from cutrepo import Candidate, shot, Delivery
+DELIVERIES = {'方形': Delivery(size=(256,256), cover=.1), '横屏': Delivery()}
 CANDIDATES = {'pick': Candidate('初选', [shot('line','source.mp4',0,.8)])}
 """)
         with socket.socket() as sock:

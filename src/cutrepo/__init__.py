@@ -10,5 +10,6 @@ from .timeline import Timeline, clip
 from .sequence import Sequence, shot
 from .scene import Conflict
 from .candidates import Candidate
+from .editions import Delivery
 
-__all__ = ['Candidate', 'clip', 'Sequence', 'shot', 'Canvas', 'Settings', 'Assets', 'asset', 'Project', 'MediaSource', 'preview_cache', 'watch', 'Timeline', 'Conflict', 'ui']
+__all__ = ['Delivery', 'Candidate', 'clip', 'Sequence', 'shot', 'Canvas', 'Settings', 'Assets', 'asset', 'Project', 'MediaSource', 'preview_cache', 'watch', 'Timeline', 'Conflict', 'ui']

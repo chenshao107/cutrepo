@@ -153,6 +153,7 @@ export interface ProjectSettings {
   crf: number;
 }
 export interface Metadata {
+  deliveries?: Record<string, { preset: string; size?: number[]; start: number; end?: number; cover?: number }>;
   candidates?: Record<string, import("./candidates").Idea>;
   settingsDefaults: ProjectSettings;
   title: string;
@@ -185,7 +186,8 @@ export interface ReadyStatus extends Progress, LayerState {
   meta: Metadata;
   settings: ProjectSettings;
   fpsLocked: boolean;
-  delivery?: { busy: boolean; file?: string; error?: string };
+  delivery?: { busy: boolean; file?: string; error?: string; active?: string;
+    results?: { name: string; file?: string; cover?: string; error?: string }[] };
   motion?: Record<string, Motion>;
   layerError?: false;
 }

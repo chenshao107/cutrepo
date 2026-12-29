@@ -35,6 +35,8 @@ def render():
                         help='Write a clean preview plate and separate browser layers')
     parser.add_argument('--preset', choices=['delivery', 'review', 'lossless'])
     parser.add_argument('--crf', type=int)
+    parser.add_argument('--edition', help=argparse.SUPPRESS)
+    parser.add_argument('--plan', help=argparse.SUPPRESS)
     parser.add_argument('--revision', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if (args.preview or args.frame is not None) and (args.preset or args.crf is not None):
@@ -63,7 +65,7 @@ def render():
 
 def run(args, parser):
     cache = Preview(Path('.review')) if args.interactive else None
-    project, source, stack = build()
+    project, source, stack = build(args.edition)
     try:
         if args.revision and args.revision != project.revision:
             parser.error('工程已更新，请重新导出')
@@ -86,6 +88,13 @@ def export(args, parser, project, source, stack, cache):
     dest = args.output
     dest.parent.mkdir(parents=True, exist_ok=True)
     canvas = list(map(int, source.size))
+    plan = {}
+    if args.edition:
+        plan = project.deliveries[args.edition]
+        if json.dumps(plan, sort_keys=True) != args.plan:
+            parser.error('交付方案已更新，请重新选择')
+        args.preset, args.crf = plan['preset'], plan['crf']
+        args.start, args.end = plan['start'], plan['end']
     options = project.settings.updated({k:v for k,v in
         {'preset': args.preset, 'crf': args.crf}.items() if v is not None})
     if args.crf is not None and options.preset != 'delivery':
@@ -117,6 +126,9 @@ def export(args, parser, project, source, stack, cache):
         clip = edit.apply(source)
         if not args.interactive:
             clip = stack.apply(clip, project=project)
+        if plan.get('size'):
+            from .settings import Canvas
+            clip = Canvas(*plan['size'], fps=edit.fps, background=options.canvas.background).fit(clip)
         if args.frame is not None:
             if not 0 <= args.frame < clip.duration:
                 parser.error('frame time outside clip')
@@ -127,6 +139,10 @@ def export(args, parser, project, source, stack, cache):
         end = args.end if args.end is not None else clip.duration
         if not 0 <= args.start < end <= clip.duration:
             parser.error('invalid time range')
+        if plan.get('cover') is not None:
+            if not args.start <= plan['cover'] < end:
+                parser.error('封面时间超出成片范围')
+            preview_image(clip, plan['cover']).save(dest.with_suffix('.png'))
         if args.start or args.end is not None:
             clip = clip.subclipped(args.start, end)
         if not args.preview:
@@ -158,7 +174,7 @@ def export(args, parser, project, source, stack, cache):
         info = encode()
     if args.preview and info:
         data = dict(**edit.metadata(ui.describe(), getattr(main, 'CHAPTERS', [])),
-                    objectGroups=ui.object_groups, candidates=project._meta['candidates'],
+                    deliveries=project.deliveries, objectGroups=ui.object_groups, candidates=project._meta['candidates'],
                     canvas=canvas, settingsDefaults=project.settings_defaults.values(), audio=project._meta['audio'],
                     audioClock=dict(rate=sound.RATE, block=sound.BLOCK),
                     layers=stack.meta if args.interactive else [],

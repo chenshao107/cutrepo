@@ -7,6 +7,8 @@ from . import locations, scene
 from .documents import Document, SourceCue, SourceSequence, validate_source
 
 
+# Active only in the isolated interpreter for a named delivery.
+edition: str | None = None
 _controls = {}
 _group = ('参数', None)
 _default_object = dict(id='__global__', name='全局参数', start=0, end=None, at=None)

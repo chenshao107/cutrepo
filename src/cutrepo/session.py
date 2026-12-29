@@ -229,8 +229,14 @@ class Session:
         elif path == '/export':
             if status.get('delivery', {}).get('busy'):
                 raise ValueError('已有导出任务')
+            from .editions import selected
+            batch = selected(project, data['editions']) if 'editions' in data else None
             status['delivery'] = dict(busy=True)
-            Thread(target=self.export, args=(project,), daemon=True).start()
+            if batch:
+                task = Thread(target=self.batch, args=(project, batch, self.published), daemon=True)
+            else:
+                task = Thread(target=self.export, args=(project,), daemon=True)
+            task.start()
             return result
         elif path == '/groups':
             op = data['op']
@@ -310,6 +316,29 @@ class Session:
             self.view = state
             result.update(layer_data(project))
         return result
+
+    def batch(self, project, plans, snapshot):
+        from .editions import run
+
+        def start(*args, **kwargs):
+            with self.lock:
+                if self.closed.is_set():
+                    raise RuntimeError('工程已关闭')
+                if self.changes(self.store.read()) != snapshot:
+                    raise ValueError('工程依赖已改变，请刷新后重试')
+                self.export_job = subprocess.Popen(*args, **kwargs)
+                return self.export_job
+
+        def progress(name, rows):
+            with self.lock:
+                self.status['delivery'] = dict(busy=True, active=name, results=rows)
+        try:
+            result = dict(results=run(project, plans, start=start, progress=progress))
+        except Exception as exc:
+            result = dict(error=str(exc))
+        with self.lock:
+            self.export_job = None
+            self.status['delivery'] = dict(busy=False, **result)
 
     def export(self, project):
         from .cli import publish

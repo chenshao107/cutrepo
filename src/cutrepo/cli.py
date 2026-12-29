@@ -127,6 +127,10 @@ def main():
             cmd.add_argument('--crf', type=int, help='发布 MP4 质量 0–51，越小质量越高')
             for option in ('frame', 'start', 'end'):
                 cmd.add_argument('--'+option, type=float)
+    deliver = commands.add_parser('deliver', help='按名称批量交付，省略名称时导出全部')
+    deliver.add_argument('--project', default='.', type=Path)
+    deliver.add_argument('names', nargs='*')
+    deliver.add_argument('--list', action='store_true')
     loudness = commands.add_parser('loudness', help='测量当前混音或指定成片的响度和真峰值')
     loudness.add_argument('--project', default='.', type=Path)
     loudness.add_argument('--file', type=Path)
@@ -174,6 +178,16 @@ def main():
             action.add_argument('ids', nargs='+', help='已完成的反馈 ID')
     args = parser.parse_args()
     try:
+        if args.command == 'deliver':
+            from .project import Project
+            from . import editions
+            project = Project.open(args.project)
+            if args.list:
+                print(json.dumps(project.deliveries, ensure_ascii=False, indent=2))
+                return
+            rows = editions.run(project, editions.selected(project, args.names or list(project.deliveries)))
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return int(any('error' in row for row in rows))
         if args.command == 'loudness':
             from .loudness import inspect, measure
             report = measure(file=args.file.expanduser()) if args.file else inspect(args.project.expanduser())

@@ -609,3 +609,11 @@ header { min-height: 64px; height: auto; flex-wrap: wrap; padding-block: 9px; }
 #idea-list button[aria-pressed=true] { color: var(--mint); border-color: var(--mint); }
 #idea-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media(max-width: 880px) { .idea-body { grid-template-columns: 1fr; } }
+#editions { padding: 10px 0; border-top: 1px solid var(--line); }
+#editions summary { cursor: pointer; }
+#edition-options label, #edition-results a { display: block; overflow-wrap: anywhere; margin-block: 8px; font-size: 13px; }
+#edition-options input { accent-color: var(--mint); margin-right: 6px; }
+#edition-results { overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+#edition-results a { color: var(--mint); }
+#meter-result { overflow-wrap: anywhere; }
+#meter { flex-shrink: 0; margin-block: 10px; }

@@ -34,6 +34,50 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
     }
   };
   const render = $("project-export", "button");
+  const options = $("edition-options"), jobs = $("edition-results"), batch = $("edition-export", "button");
+  const checked = () => Array.from(options.querySelectorAll("input:checked"), i => (i as HTMLInputElement).value);
+  let catalog = "", lastResults = "";
+  options.onchange = () => refresh();
+  batch.onclick = () => void post("export", checked());
+
+  function editions(s: ReadyStatus) {
+    const specs = s.meta.deliveries ?? {};
+    const serialized = JSON.stringify(specs);
+    if (catalog !== serialized) {
+      catalog = serialized;
+      options.replaceChildren();
+      $("editions").hidden = Object.keys(specs).length === 0;
+      for (const [name, v] of Object.entries(specs)) {
+        const box = document.createElement("input"), label = document.createElement("label");
+        box.type = "checkbox"; box.value = name;
+        const size = v.size?.join("×") ?? "工程尺寸";
+        const range = v.start || v.end != null ? " · " + v.start + "–" + (v.end ?? "末尾") + " s" : "";
+        label.append(box, name + " · " + v.preset + " · " + size + range + (v.cover != null ? " · 封面" : ""));
+        options.append(label);
+      }
+    }
+    const rows = s.delivery?.results ?? [];
+    const signature = JSON.stringify(rows);
+    if (signature === lastResults) return;
+    lastResults = signature;
+    jobs.replaceChildren();
+    rows.forEach((row, i) => {
+      const item = document.createElement("div");
+      for (const kind of ["file","cover"] as const) {
+        if (!row[kind]) continue;
+        const link = document.createElement("a");
+        link.textContent = row[kind]; link.href = "./export/" + i + "/" + kind;
+        link.download = row[kind]; item.append(link);
+      }
+      if (row.error) {
+        const retry = document.createElement("button");
+        retry.textContent = "重试 " + row.name;
+        retry.onclick = () => void post("export", [row.name]);
+        item.append(retry, row.error);
+      }
+      jobs.append(item);
+    });
+  }
   let current: ReadyStatus | undefined;
   let base = "";
   let dirty = false;
@@ -56,6 +100,9 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
     defaults.disabled = dirty || blocked;
     meter.disabled = measuring || defaults.disabled;
     render.disabled = defaults.disabled || !!current.delivery?.busy;
+    batch.disabled = render.disabled || !checked().length;
+    jobs.inert = render.disabled;
+    options.inert = render.disabled;
     form.inert = pending;
     if (stale) info.textContent = "工程已更新，请撤销设置草稿后重试。";
     else if (otherDraft()) info.textContent = "请先处理其他未保存的调整。";
@@ -99,7 +146,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
     describe();
   };
 
-  async function post(action: "settings" | "defaults" | "export") {
+  async function post(action: "settings" | "defaults" | "export", editions?: string[]) {
     if (!current || pending || otherDraft() || base !== version(current)) return;
     const { version: id, layerRevision: revision, settings } = current;
     const values = Object.fromEntries(Object.entries(settings).map(([k, v]) => {
@@ -111,7 +158,7 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
     try {
       const response = await fetch("./" + action, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: id, revision, values }),
+        body: JSON.stringify({ version: id, revision, values, editions }),
       });
       if (response.status === 409) throw Error("工程已更新，请撤销草稿后重试。");
       if (!response.ok) throw Error((await response.json()).error || "操作失败");
@@ -137,8 +184,9 @@ export function setupSettings(clear: () => void, otherDraft: () => boolean) {
     current = s;
     candidates(s);
     if (!dirty && base !== version(s)) fill(s.settings);
+    editions(s);
     const job = s.delivery;
-    $("delivery-state").textContent = job?.busy ? "正在导出…" : job?.error || "";
+    $("delivery-state").textContent = job?.busy ? "正在导出 " + (job.active ?? "") + "…" : job?.error || "";
     const link = $("delivery-file", "a");
     link.hidden = !job?.file;
     if (job?.file) link.textContent = "下载上次导出 · output/" + job.file;

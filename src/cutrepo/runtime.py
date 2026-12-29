@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import sys
 
-from . import candidates, layers, ui
+from . import candidates, editions, layers, ui
 from .project import Project
 from .sequence import provenance
 from .scene import Store
@@ -12,7 +12,8 @@ from .settings import Canvas, Settings
 from .timeline import Timeline
 
 
-def build():
+def build(edition=None):
+    ui.edition = edition
     store = Store()
     if not (store.root / 'main.py').is_file():
         raise FileNotFoundError(f'缺少 {store.root}/main.py')
@@ -38,7 +39,7 @@ def build():
         edit = Timeline.for_clip(source, state=state[0], shots=shots)
         canvas = list(map(int, source.size))
         stack = layers.Stack(ui.layers, edit, canvas, store.root)
-        meta = dict(candidates=candidates.describe(getattr(main, 'CANDIDATES', {})),
+        meta = dict(deliveries=editions.describe(main), candidates=candidates.describe(getattr(main, 'CANDIDATES', {})),
                     objectGroups=ui.object_groups, layers=stack.meta, audio=[s.prepare(edit) for s in ui.sounds],
                     controls=ui.describe(), timeline=edit.data(), canvas=canvas,
                     settingsDefaults=defaults.values())

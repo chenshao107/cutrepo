@@ -164,7 +164,7 @@ export function setupLayers({
     items
       .filter((i): i is LayerView => i.kind !== "audio")
       .sort((a, b) => visualStyle(a).z - visualStyle(b).z || a.index - b.index);
-  const limit = (item: Track) => (item.anchor === "source" ? geometry.frames : total);
+  const limit = (item: Track) => (item.anchor === "output" ? total : geometry.frames);
   const el = <T extends keyof HTMLElementTagNameMap>(tag: T, cls: string, parent: HTMLElement) => {
     const node = document.createElement(tag);
     node.className = cls;
@@ -172,22 +172,32 @@ export function setupLayers({
     return node;
   };
 
+  type Clock = { anchor: string; clipId?: string; clipOffset?: number };
+  function zero(item: Clock, index: number) {
+    if (item.anchor !== "clip") return 0;
+    const base = geometry.bindings[index]?.[item.clipId!];
+    return typeof base === "number" ? base + (item.clipOffset ?? 0) : undefined;
+  }
   // Source spans may appear several times, or disappear after trimming.
   function spans(item: Track): Span[] {
     const { start, end } = values[item.id];
     if (item.anchor === "output") return start < total ? [[start, Math.min(end, total)]] : [];
-    return parts.flatMap(({ a, b, offset }) => {
+    return parts.flatMap(({ a, b, offset }, i) => {
+      const base = zero(item, i);
+      if (base === undefined) return [];
+      a -= base;
+      b -= base;
       const l = Math.max(a, start),
         r = Math.min(b, end);
       return l < r ? [[offset + l - a, offset + r - a]] : [];
     });
   }
-  function nativeFrame(item: { anchor: string }, f: number) {
+  function nativeFrame(item: Clock, f: number) {
     if (item.anchor === "output") return f;
-    if (f >= total) return parts.at(-1)!.b;
+    if (f >= total) return parts.at(-1)!.b - (zero(item, parts.length - 1) ?? 0);
     const part = parts.find((p) => p.offset <= f && f < p.offset + p.b - p.a);
     if (!part) throw Error("播放头超出时间线");
-    return part.a + f - part.offset;
+    return part.a + f - part.offset - (zero(item, parts.indexOf(part)) ?? 0);
   }
   function fit() {
     if (!W || !video.clientWidth) return;
@@ -665,7 +675,7 @@ export function setupLayers({
         if (item.media?.fields) syncSources(item, visualStyle(item));
       }
       item.label.textContent = item.spans.length
-        ? (item.anchor === "source" ? "跟随原片" : "固定成片") +
+        ? (item.clipId ? "仅 " + item.clipId : item.anchor === "source" ? "跟随原片" : "固定成片") +
           " · " +
           ((v.end - v.start) / fps).toFixed(2) +
           "s"
@@ -868,7 +878,7 @@ export function setupLayers({
       $("audio-play", "button").disabled = !item.spans.length;
     } else if (item.kind !== "audio" && !("muted" in v)) motionPanel(item, v);
     $("layer-anchor").textContent =
-      (item.anchor === "source" ? "原工程" : "成片") +
+      (item.clipId ? item.clipId + " 局部" : item.anchor === "source" ? "原工程" : "成片") +
       "帧 · " +
       fps +
       " FPS" +
@@ -1102,6 +1112,11 @@ export function setupLayers({
         }
       }
       delta += fix;
+    }
+    if (item.clipId) {
+      const frame = (op === "end" ? b - 1 : a) + delta;
+      const i = parts.findIndex((p) => p.offset <= frame && frame < p.offset + p.b - p.a);
+      if (i < 0 || zero(item, i) === undefined) return {};
     }
     if (!delta) return {};
     if (op === "end") {

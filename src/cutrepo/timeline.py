@@ -4,12 +4,34 @@ import json
 import math
 import uuid
 from . import scene
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ClipAnchor:
+    id: str
+
+
+def clip(id):
+    """Bind a track to this occurrence. Local zero stays fixed through trims."""
+    if not isinstance(id, str) or not id.strip():
+        raise ValueError('请指定片段 ID')
+    return ClipAnchor(id)
+
+
+def anchor_data(anchor):
+    if isinstance(anchor, ClipAnchor):
+        return dict(anchor='clip', clipId=anchor.id)
+    if anchor in ('source', 'output'):
+        return dict(anchor=anchor)
+    raise ValueError('时间依据应为 source、output 或 clip(id)')
+
 
 
 
 
 class Timeline:
-    def __init__(self, fps, frames, segments=None, ids=None, shots=None):
+    def __init__(self, fps, frames, segments=None, ids=None, shots=None, bindings=None):
         if (type(fps) not in (int, float) or not math.isfinite(fps) or fps <= 0
                 or type(frames) is not int or frames <= 0):
             raise ValueError("时间线需要正帧率和有效帧数")
@@ -39,13 +61,24 @@ class Timeline:
                 or not all(isinstance(k, str) and k for k in ids) or len(set(ids)) != len(ids)):
             raise ValueError("片段 ID 为空或重复")
         self.ids = ids.copy()
+        # Each surviving piece maps its own ID and ancestor IDs to local frame zero.
+        if bindings is None:
+            bindings = [{k: a} for k, (a, _) in zip(ids, segments)]
+        if (not isinstance(bindings, list) or len(bindings) != len(ids) or
+                any(not isinstance(row, dict) or key not in row or
+                    any(not isinstance(k, str) or not k or type(v) is not int or
+                        not 0 <= v < frames for k, v in row.items())
+                    for key, row in zip(ids, bindings))):
+            raise ValueError("无效的片段绑定")
+        self.bindings = [row.copy() for row in bindings]
 
     @classmethod
     def from_data(cls, data, shots=None):
         if "clips" in data:
             clips = data["clips"]
             return cls(data["fps"], data["frames"],
-                       [[c["in"], c["out"]] for c in clips], [c["id"] for c in clips], shots=shots)
+                       [[c["in"], c["out"]] for c in clips], [c["id"] for c in clips],
+                       shots=shots, bindings=data.get('bindings'))
         return cls(**dict(data, shots=shots or data.get("shots")))
 
     @classmethod
@@ -90,20 +123,21 @@ class Timeline:
                     yield offset + f - a
 
     def data(self):
-        return dict(fps=self.fps, frames=self.frames, segments=self.segments, ids=self.ids, shots=self.shots)
+        return dict(fps=self.fps, frames=self.frames, segments=self.segments, ids=self.ids, shots=self.shots, bindings=self.bindings)
 
     def document(self):
         default = Timeline(self.fps, self.frames, shots=self.shots)
-        if self.segments == default.segments and self.ids == default.ids:
+        if self.data() == default.data():
             return None
         return dict(fps=self.fps, frames=self.frames,
                     **(dict(basis=self.basis()) if self.shots else {}),
-                    clips=[{"id": k, "in": a, "out": b}
+                    bindings=self.bindings, clips=[{"id": k, "in": a, "out": b}
                            for k, (a, b) in zip(self.ids, self.segments)])
 
     def edit(self, op, *, id=None, start=None, end=None, index=None):
         """Return a validated new timeline and focused clip ID. All times are frames."""
         rows = list(zip(self.ids, self.segments))
+        links = dict(zip(self.ids, self.bindings))
 
         def fresh():
             return "clip_" + uuid.uuid4().hex
@@ -126,7 +160,10 @@ class Timeline:
                 for (key, (a, b)), offset in zip(rows, self.offsets):
                     lo, hi = max(a, a+left-offset), min(b, a+right-offset)
                     if lo < hi:
-                        result.append((fresh() if key in seen else key, [lo, hi]))
+                        target = fresh() if key in seen else key
+                        if target != key:
+                            links[target] = {**links[key], target: lo}
+                        result.append((target, [lo, hi]))
                         seen.add(key)
             rows = result
         else:
@@ -143,7 +180,8 @@ class Timeline:
                 rows.pop(focus)
             else:
                 raise ValueError("不支持的片段操作")
-        edit = Timeline(self.fps, self.frames, [p for _, p in rows], [k for k, _ in rows], shots=self.shots)
+        edit = Timeline(self.fps, self.frames, [p for _, p in rows], [k for k, _ in rows],
+                        shots=self.shots, bindings=[links.get(k, {k: a}) for k, (a, _) in rows])
         return edit, edit.ids[min(focus, len(rows)-1)]
 
     def source_time(self, t):
@@ -153,9 +191,20 @@ class Timeline:
         return (self.segments[i][0] + frame - self.offsets[i]
                 + max(0, t*self.fps-frame)) / self.fps
 
-    def project(self, start, end):
+    def local_zero(self, i, item):
+        if item.get('anchor') != 'clip':
+            return 0
+        base = self.bindings[i].get(item['clipId'])
+        return None if base is None else base + item.get('clipOffset', 0)
+
+    def project(self, start, end, item=None):
         """Find every output appearance of a source interval, including copies."""
-        for offset, (a, b) in zip(self.offsets, self.segments):
+        for i, (offset, (a, b)) in enumerate(zip(self.offsets, self.segments)):
+            if item:
+                base = self.local_zero(i, item)
+                if base is None:
+                    continue
+                a, b = a-base, b-base
             l = max(start, a / self.fps)
             r = min(end, b / self.fps)
             if l < r:

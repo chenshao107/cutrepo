@@ -750,3 +750,9 @@ def build():
 ```
 
 网页主轨悬停查看文件和时间。用 `p.timeline.origin(成片帧)` 查询原片、镜头和当前实例，用 `list(p.timeline.occurrences("live-b.mp4", 960))` 反查全部使用位置。帧号均按工程帧率计算，路径以工程为基准。反馈和播放头自动带上已知的 origin。直接返回 MediaSource.clip 也能回查。自由合成、时间变换或画布重新采样后无法确认映射时返回 None。已保存切点后，变更命名镜头的顺序或取材范围需迁移切点。
+
+### 绑定片段的一次出现
+
+用 `from cutrepo import clip`，在 `ui.layer`、`ui.html`、`ui.svg`、`ui.video`、`ui.audio` 里传 `anchor=clip("sales")`。此时 start 和 end 是该片段初始入点后的秒数，网页和对象 timing 显示局部帧。向内修剪会裁去相应内容，切开后动画和淡入淡出继续原来的进度。没有保留的区间不播放，对象和手调值仍在。
+
+普通主轨副本不携带这类对象。Python 中用 `p.duplicate("sales", with_attached=True)` 复制独立的绑定对象。用 `p.save()` 保存。需要每次出现都重复的效果继续用 `anchor="source"`，固定成片位置用 `anchor="output"`。

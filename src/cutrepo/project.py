@@ -70,8 +70,8 @@ class Object:
             return self.components[name]
         raise AttributeError(name)
 
-    def duplicate(self):
-        return self.project.duplicate(self.id)
+    def duplicate(self, *, with_attached=False):
+        return self.project.duplicate(self.id, with_attached=with_attached)
 
     def delete(self):
         self.project.delete(self.id)
@@ -227,10 +227,13 @@ class Project:
 
     def _track(self, info, key, name):
         item = dict(info, prototype=info['id'], id=key, name=name)
+        ref = self._data['copies'].get(key, {})
+        if 'clipId' in ref:
+            item.update(anchor='clip', clipId=ref['clipId'], clipOffset=ref['clipOffset'])
         self._tracks[key] = item
         sound = item.get('kind') == 'audio'
         obj = self._register(key, 'audio' if sound else 'layer', name,
-                             prototype=item['prototype'], anchor=item['anchor'],
+                             prototype=item['prototype'], anchor=item.get('clipId', item['anchor']),
                              script=item['component']['name'] if item.get('component') else None)
         patch = scene.decode_layer(self._data['overrides'].get(key, {}))
         if sound:
@@ -363,18 +366,39 @@ class Project:
         self._index()
         return self.objects[item['id']]
 
-    def duplicate(self, key):
+    def duplicate(self, key, *, with_attached=False):
         obj = self.objects[key]
         if obj.kind == 'clip':
-            return self.edit('duplicate', id=key)
+            old = self.timeline
+            i = old.ids.index(key)
+            clone = self.edit('duplicate', id=key)
+            if with_attached:
+                for item in list(self._tracks.values()):
+                    base = old.local_zero(i, item)
+                    if item['anchor'] == 'clip' and base is not None:
+                        self._copy_track(item['id'], clipId=clone.id,
+                                         clipOffset=base - old.segments[i][0])
+                self._index()
+            return self.objects[clone.id]
+        if with_attached:
+            raise ValueError('只有主轨片段可连同绑定对象复制')
+        clone = self._copy_track(key)
+        self._index()
+        return self.objects[clone]
+
+    def _copy_track(self, key, **binding):
+        obj = self.objects[key]
         if obj.kind not in ('layer', 'audio'):
             raise ValueError('build() 中的全局效果没有独立的渲染实例')
         clone = obj.kind + '_' + uuid.uuid4().hex
         self._data['copies'][clone] = dict(prototype=obj.prototype, name=obj.name + ' · 副本')
+        item = self._tracks[key]
+        if item['anchor'] == 'clip':
+            self._data['copies'][clone].update(binding or dict(
+                clipId=item['clipId'], clipOffset=item.get('clipOffset', 0)))
         if key in self._data['overrides']:
             self._data['overrides'][clone] = deepcopy(self._data['overrides'][key])
-        self._index()
-        return self.objects[clone]
+        return clone
 
     def delete(self, key):
         obj = self.objects[key]

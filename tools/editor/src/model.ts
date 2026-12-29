@@ -6,6 +6,7 @@ export interface Timeline {
   frames: number;
   ids: string[];
   segments: Span[];
+  bindings: Record<string, number>[];
   shots?: { id: string; path: string; offset: number; end: number; first: number }[];
 }
 
@@ -76,7 +77,9 @@ export interface AudioInfo {
   name: string;
   path: string;
   prototype: string;
-  anchor: "source" | "output";
+  anchor: "source" | "output" | "clip";
+  clipId?: string;
+  clipOffset?: number;
   defaults: AudioStyle;
   media: { first: number; stop: number; still?: false };
   peaks?: number[];
@@ -124,7 +127,9 @@ export interface LayerInfo {
   name: string;
   index?: number;
   prototype: string;
-  anchor: "source" | "output";
+  anchor: "source" | "output" | "clip";
+  clipId?: string;
+  clipOffset?: number;
   defaults: WireStyle;
   width: number;
   height: number;

@@ -6,8 +6,8 @@ from .assets import Assets, asset
 from .project import Project
 from .media import MediaSource
 from .incremental import preview_cache
-from .timeline import Timeline
+from .timeline import Timeline, clip
 from .sequence import Sequence, shot
 from .scene import Conflict
 
-__all__ = ['Sequence', 'shot', 'Canvas', 'Settings', 'Assets', 'asset', 'Project', 'MediaSource', 'preview_cache', 'watch', 'Timeline', 'Conflict', 'ui']
+__all__ = ['clip', 'Sequence', 'shot', 'Canvas', 'Settings', 'Assets', 'asset', 'Project', 'MediaSource', 'preview_cache', 'watch', 'Timeline', 'Conflict', 'ui']

@@ -30,8 +30,7 @@ class Sound:
 
     def prepare(self, timeline):
         from moviepy.video.io.ffmpeg_reader import ffmpeg_parse_infos
-        if self.anchor not in ('source', 'output'):
-            raise ValueError('音频时间依据应为 source 或 output')
+        from .timeline import anchor_data
         if isinstance(self.path, MediaSource):
             path, info = self.path.path, self.path.info
         else:
@@ -56,7 +55,7 @@ class Sound:
         stop = first + end - start
         if stop > length:
             raise ValueError(f'{self.id} 超出音频素材的 {length} 帧')
-        item = dict(id=self.id, name=self.name, anchor=self.anchor, kind='audio',
+        item = dict(id=self.id, name=self.name, **anchor_data(self.anchor), kind='audio',
                     path=str(path), definition=self.definition, defaults=defaults,
                     media=with_handles(first, stop, length, fps, self.handles))
         validate(item, defaults)
@@ -146,7 +145,7 @@ class Mixer:
             if style['muted'] or not style['volume']:
                 continue
             a, b = style['start'] / fps, style['end'] / fps
-            ranges = edit.project(a, b) if item['anchor'] == 'source' else [(a, b, 0)]
+            ranges = edit.project(a, b, item) if item['anchor'] != 'output' else [(a, b, 0)]
             for left, right, shift in ranges:
                 # The fade clock belongs to the instance, not to each output cut.
                 self.spans.append((round(left * RATE), round(right * RATE),

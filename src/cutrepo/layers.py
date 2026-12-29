@@ -10,6 +10,7 @@ from io import BytesIO
 from PIL import Image
 
 from . import locations, ui
+from .timeline import anchor_data
 from .video import Video, VideoSource, write_sheets
 from .documents import SourceCue, SourceSequence, track_file
 
@@ -207,8 +208,7 @@ class Layer:
     def __init__(self, id, name, source, *, start=0, end=None, anchor="source",
                  position=None, scale=1, rotation=0, opacity=1, z=0, visible=True, locked=False,
                  motion=None):
-        if anchor not in ("source", "output"):
-            raise ValueError("anchor 必须为 source 或 output")
+        anchor_data(anchor)
         self.id, self.name, self.anchor = id, name, anchor
         self.source = source
         self.definition = locations.caller()
@@ -220,7 +220,7 @@ class Layer:
 
     def prepare(self, edit, size, index, root):
         x, y = self.position if self.position is not None else (size[0]/2, size[1]/2)
-        limit = edit.frames if self.anchor == "source" else edit.length
+        limit = edit.length if self.anchor == "output" else edit.frames
         start = round(self.start * edit.fps)
         end = round(self.end * edit.fps) if self.end is not None else None
         defaults = dict(self.style, x=x, y=y, start=start)
@@ -260,7 +260,7 @@ class Layer:
             fields = self.motion.fields()
             component = dict(name=type(self.motion).__name__, fields=fields)
             defaults["params"] = {s["id"]: s["default"] for s in fields}
-        return dict(id=self.id, name=self.name, anchor=self.anchor, defaults=defaults,
+        return dict(id=self.id, name=self.name, **anchor_data(self.anchor), defaults=defaults,
                     definition=self.definition, motionSource=locations.function(self.motion),
                     animated=self.motion is not None, component=component,
                     index=index, width=width, height=height,
@@ -340,7 +340,7 @@ class Stack:
             if layer.motion is not None:
                 d = info["defaults"]
                 layer.samples = sample(layer.motion, v.get("params"), d["end"]-d["start"], self.edit.fps)
-            ordered.append((layer, v))
+            ordered.append((layer, v, info))
         if not ordered:
             return clip
         ordered.sort(key=lambda pair: pair[1]["z"])
@@ -350,9 +350,14 @@ class Stack:
             frame = get_frame(t)
             result = None
             out = math.floor(t * self.edit.fps + 1e-7)
-            src = math.floor(self.edit.source_time(t) * self.edit.fps + 1e-7)
-            for layer, values in ordered:
-                pos = src if layer.anchor == "source" else out
+            edit = project.timeline
+            i = bisect_right(edit.offsets, out) - 1
+            src = edit.segments[i][0] + out - edit.offsets[i]
+            for layer, values, info in ordered:
+                base = edit.local_zero(i, info)
+                if base is None:
+                    continue
+                pos = out if info["anchor"] == "output" else src - base
                 if values["visible"] and values["start"] <= pos < values["end"]:
                     if result is None:
                         result = Image.fromarray(np.asarray(frame, dtype=np.uint8)).convert("RGBA")

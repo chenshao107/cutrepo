@@ -19,10 +19,11 @@ export function setupTimeline({
   layers,
 }: Player & { select: (start: number, end: number) => void; controls: Controls; layers: Layers }) {
   const strip = $("segments"),
-    history: { cuts: Span[]; ids: string[]; index: number }[] = [];
+    history: { cuts: Span[]; ids: string[]; bindings: Timeline["bindings"]; index: number }[] = [];
   let source: Timeline,
     cuts: Span[],
     ids: string[],
+    bindings: Timeline["bindings"],
     pending = false,
     message = "",
     index = 0,
@@ -30,7 +31,7 @@ export function setupTimeline({
     busy = false,
     version: string;
   const equal = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
-  const dirty = () => source && (!equal(cuts, source.segments) || !equal(ids, source.ids));
+  const dirty = () => source && (!equal(cuts, source.segments) || !equal(ids, source.ids) || !equal(bindings, source.bindings));
   const frames = (list: Span[]) => list.reduce((n, [a, b]) => n + b - a, 0);
   const original = () =>
     source.shots?.length ? source.shots.map((s) => [s.offset, s.end]) : [[0, source.frames]];
@@ -128,7 +129,7 @@ export function setupTimeline({
     focus(Math.min(index, cuts.length - 1));
   }
 
-  const draft = () => ({ ...source, segments: cuts, ids });
+  const draft = () => ({ ...source, segments: cuts, ids, bindings });
   async function change(command: Command) {
     if (pending || saving || busy) return;
     video.pause();
@@ -150,9 +151,10 @@ export function setupTimeline({
       if (!res.ok) throw Error("片段操作失败，请核对工程版本和帧范围");
       const next: { timeline: Timeline; selected: string } = await res.json();
       if (version !== base) return;
-      history.push({ cuts, ids, index });
+      history.push({ cuts, ids, bindings, index });
       cuts = next.timeline.segments;
       ids = next.timeline.ids;
+      bindings = next.timeline.bindings;
       index = ids.indexOf(next.selected);
       draw();
     } catch (err) {
@@ -171,12 +173,13 @@ export function setupTimeline({
   $("undo-cut", "button").onclick = () => {
     const previous = history.pop();
     if (!previous) return;
-    ({ cuts, ids, index } = previous);
+    ({ cuts, ids, bindings, index } = previous);
     draw();
   };
   $("discard-cut", "button").onclick = () => {
     history.length = 0;
     cuts = source.segments;
+    bindings = source.bindings;
     ids = source.ids;
     draw();
   };
@@ -225,6 +228,7 @@ export function setupTimeline({
       $("edit").hidden = !source;
       if (source) {
         cuts = source.segments;
+        bindings = source.bindings;
         ids = source.ids;
         draw();
       }

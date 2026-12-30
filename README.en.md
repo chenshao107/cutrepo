@@ -14,6 +14,18 @@
 
 [Replay](examples/cuts/main.py) uses the same footage twice. The score graphic follows `clip("impact")` and the quieter sound follows `clip("replay")`. Trim either shot without touching the original recording. Python can read the new boundaries as soon as you save.
 
+## Bring your existing tools into the edit
+
+**Your agent can run command-line tools and import Python libraries directly.** Suppose you want to find a viewer’s comment in a long stream and magnify it just as the host reads it aloud.
+
+| Task | Tools you can combine |
+| --- | --- |
+| Find the moment | Ask a language model to search the transcript. Check the on-screen comment with [local OCR](tools/ocr.py). If captions are missing, your agent can run Whisper locally or use a speech API you authorize. |
+| Make the zoom adjustable | Crop the original frames with MoviePy and NumPy. Expose magnification as a slider. Add an [HTML/CSS card and an SVG arrow](examples/layout/main.py) and position each independently in the browser. |
+| Compare and deliver | Open the effect in [VS Code](docs/start.md), compare the same frame across [Git checkpoints](docs/agents.md) and [export with FFmpeg](docs/rendering.md). |
+
+Your agent can adapt a tool’s output in the project itself, turning time ranges into cuts and text into editable caption layers. Models and OCR are optional. HTML and SVG layout requires [Chromium](docs/effects.md#静态-html-面板与-svg-图层). The editor UI and detailed guides are currently in Chinese.
+
 ## Let the effect define its own controls
 
 In [Moon Landing](examples/moon/main.py), one **Impact** slider drives the flash, camera shake and sound level. Select the effect to see its controls. Select another object and the panel changes.
@@ -48,8 +60,6 @@ print(hit.power)
 hit.shake = False
 project.save()
 ```
-
-You can also [open an effect in VS Code](docs/start.md), [compare frames across Git checkpoints](docs/agents.md) or [export several editions from one project](docs/rendering.md). The detailed guides and editor UI are currently in Chinese.
 
 ## Quick start
 

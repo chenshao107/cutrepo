@@ -14,6 +14,18 @@
 
 [迫降回放](examples/cuts/main.py) 用了两次同一段原片。得分贴图跟着 `clip("impact")`，较轻的音效跟着 `clip("replay")`。你可以在时间线上分别修剪这两次落地。原片保持不变，松手保存后，Agent 就能通过 Python 读到新的剪点。
 
+## 把已有的工具接进剪辑工程
+
+**Agent 能从命令行调用的工具、能在 Python 里导入的库，都可以参与剪辑。** 比如，你想从几小时的录播里找到观众的一句神回复，在主播读到它时放大那条弹幕。
+
+| 这一步要做什么 | 可以怎样组合工具 |
+| --- | --- |
+| 找到那几秒 | 让大模型读已有字幕，用[本地 OCR](tools/ocr.py) 核对画面中的弹幕。缺字幕时，可让 Agent 调用本地 Whisper 或你授权的语音识别 API。 |
+| 做一个能手调的放大镜 | 用 MoviePy 和 NumPy 从原帧取出局部画面，把倍率暴露为滑块。用 [HTML/CSS 做说明卡、SVG 画箭头](examples/layout/main.py)，在网页里分别调整位置。 |
+| 试两版，选一版交付 | 从网页跳到 [VS Code](docs/start.md) 改效果逻辑，用 [Git 检查点](docs/agents.md) 对比同一帧，再用 [FFmpeg 导出](docs/rendering.md)。 |
+
+换模型时，Agent 可以直接在工程里写适配代码，把时间段转成剪点，把识别文本转成独立字幕层，无需为每个模型开发编辑器插件。外部模型和 OCR 按需配置，HTML/SVG 排版需要[安装 Chromium](docs/effects.md#静态-html-面板与-svg-图层)。
+
 ## 用 Python 给效果配一个控制面板
 
 在[月球迫降](examples/moon/main.py)里，一个「冲击力」滑块同时控制闪光亮度、镜头震幅和撞击音量。选中撞击效果才显示这些控件，切换对象时面板也跟着换。
@@ -48,8 +60,6 @@ print(hit.power)
 hit.shake = False
 project.save()
 ```
-
-想改效果逻辑，可以[从对象跳到 VS Code 源码](docs/start.md)。想试另一种剪法，可以[用 Git 检查点保留当前版、对比同一帧](docs/agents.md)。定稿后可以[从一个工程导出多个版本](docs/rendering.md)。
 
 ## 快速开始
 

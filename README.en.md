@@ -1,20 +1,59 @@
-# <img src="src/cutrepo/web/logo.svg" width="36" height="36" align="absmiddle" alt=""> CutRepo
+<h1 align="center"><img src="src/cutrepo/web/logo.svg" width="44" height="44" align="absmiddle" alt=""> CutRepo</h1>
+<p align="center"><strong>Video Editing as Code</strong></p>
+<p align="center">
+  <a href="https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml"><img src="https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <br>
+  <a href="README.md">中文</a> · <a href="#quick-start">Quick start</a> · <a href="#work-with-an-agent">Agent workflow</a> · <a href="#examples">Examples</a> · <a href="ARCHITECTURE.md">Architecture (中文)</a> · <a href="docs/development.md">Development</a> · <a href="LICENSE">MIT</a>
+</p>
 
-[![CI](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml)
+**CutRepo is a local video editor where you and your coding agent work on the same Python project.** Ask for a rough cut, trim it in the browser, then let the agent pick up from your saved edits.
 
-[中文](README.md) · [Examples](#examples) · [Architecture (中文)](ARCHITECTURE.md) · [Development](docs/development.md) · [MIT License](LICENSE)
+> “Keep the timing I set. Show the score on the first landing, then replay the same shot with a quieter impact sound.”
 
-**Write video edits in Python with a coding agent. Fine-tune them in a local browser.**
+![Three clips, a score graphic on the first landing and separate audio for the landing and replay](docs/images/timeline.png)
 
-Ask your agent to make a landing feel heavier. It can link the camera shake, flash and sound level to one **Impact** slider. Select the effect to reveal its controls. Select a different object to see the controls defined for that object.
+[Replay](examples/cuts/main.py) uses the same footage twice. The score graphic follows `clip("impact")` and the quieter sound follows `clip("replay")`. Trim either shot without touching the original recording. Python can read the new boundaries as soon as you save.
 
-![The Moon Landing example with the impact effect selected, its controls on the right and the timeline below](docs/images/moon.png)
+## Let the effect define its own controls
 
-CutRepo runs locally on Linux and WSL2. The editor UI is currently in Chinese. You can try the included projects without an API key, Node.js or a GPU. Bring your own coding agent when you want to work together.
+In [Moon Landing](examples/moon/main.py), one **Impact** slider drives the flash, camera shake and sound level. Select the effect to see its controls. Select another object and the panel changes.
+
+<table>
+<tr><th>Python declaration · abridged</th><th>Browser controls</th></tr>
+<tr><td>
+
+```python
+from cutrepo import ui
+
+with ui.object("hit", "撞击效果", start=4, end=5.5):
+    impact = ui.slider(
+        "hit.power", "冲击力",
+        default=60, min=0, max=100
+    )
+```
+
+The script reads <code>impact.value</code> when drawing frames and setting audio gain. You can also declare colors, toggles and groups in Python without writing frontend code.
+
+</td><td><img src="docs/images/controls.png" width="245" alt="Impact slider, flash color and duration, decay curve and camera shake toggle"></td></tr>
+</table>
+
+The browser saves your choices in `scene.json`. From the repository root, an agent can check the saved strength and turn off just the camera shake.
+
+```python
+from cutrepo import Project
+
+project = Project.open("examples/moon")
+hit = project.objects["hit"].parameters
+print(hit.power)
+hit.shake = False
+project.save()
+```
+
+You can also [open an effect in VS Code](docs/start.md), [compare frames across Git checkpoints](docs/agents.md) or [export several editions from one project](docs/rendering.md). The detailed guides and editor UI are currently in Chinese.
 
 ## Quick start
 
-Use Python 3.10+ and Git for Linux. In a Linux or WSL2 terminal, run the following commands.
+Use Python 3.10+ and Git on Linux or WSL2. The first example runs locally without a model key, Node.js or a GPU.
 
 ```bash
 git clone https://github.com/chenshao107/cutrepo.git
@@ -26,6 +65,8 @@ python -m pip install -e .
 ```
 
 Open [localhost:8787](http://localhost:8787/) and choose **月球迫降** (Moon Landing).
+
+![The Moon Landing example with the impact effect selected, its controls on the right and the timeline below](docs/images/moon.png)
 
 1. Select **撞击效果** on the left. Drag **冲击力** on the right to preview the impact on the current frame.
 2. Click **应用全部改动** to apply. Once the preview updates, select the **撞击** chapter and press Space to hear the change.
@@ -50,9 +91,11 @@ Put your footage and captions in the project directory. Start your agent there a
 
 > Find three moments with a surprise ending in replay.mp4 using replay.srt. Show me the time ranges first. Once I pick one, make a 40-second rough cut. Keep the full stream visible and give me a magnification slider for the chat reaction.
 
-The agent writes Python in `main.py`. Saved cuts and overrides live in `scene.json`. Trim a clip by dragging its edge. Select an object or range, press **M** to leave a note and **Ctrl + Enter** to save it. After review, ask your agent to read `cutrepo notes list` and address the notes together.
+Review the whole cut before asking for revisions. Select an object or range, press **M**, write a note and save it with **Ctrl + Enter**. Each note keeps the selected time and any object reference. Click **复制批量指令** to copy the batch request and paste it into your agent.
 
-The editor runs independently of the agent. Your agent handles transcription, search and external services according to your instructions.
+> Read the pending notes with `cutrepo notes list`. Save a Git checkpoint first. Keep my trims, address the notes together and resolve only the IDs you finished.
+
+Bring your own coding agent. The editor never calls a model on its own. Your agent handles transcription, search and third-party services according to your [preferences](PREFERENCES.md) and permissions.
 
 ## Examples
 

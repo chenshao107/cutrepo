@@ -1,20 +1,59 @@
-# <img src="src/cutrepo/web/logo.svg" width="36" height="36" align="absmiddle" alt=""> CutRepo
+<h1 align="center"><img src="src/cutrepo/web/logo.svg" width="44" height="44" align="absmiddle" alt=""> CutRepo</h1>
+<p align="center"><strong>Video Editing as Code</strong></p>
+<p align="center">
+  <a href="https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml"><img src="https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <br>
+  <a href="README.en.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#和-agent-一起剪片">Agent 协作</a> · <a href="#示例工程">示例工程</a> · <a href="#使用手册">使用手册</a> · <a href="ARCHITECTURE.md">架构设计</a> · <a href="LICENSE">MIT</a>
+</p>
 
-[![CI](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml)
+**CutRepo 是一个本地视频剪辑器。你和 Coding Agent 共同编辑同一份 Python 工程。** 让 Agent 先粗剪，你在浏览器里拖动剪点、调效果，再让它接着你保存的版本改。
 
-[English](README.en.md) · [快速开始](#快速开始) · [示例工程](#示例工程) · [使用手册](#使用手册) · [架构设计](ARCHITECTURE.md) · [MIT 许可](LICENSE)
+> “保留我调好的节奏。第一次落地时显示得分，接着把同一段再放一遍，回放的撞击声轻一点。”
 
-**让 Coding Agent 用 Python 写剪辑逻辑，在浏览器里亲手调效果。**
+![进场、撞击、回放三个片段，得分贴图只出现一次，两次撞击声可以分别调整](docs/images/timeline.png)
 
-比如，给一次撞击加上闪光、镜头震动和音效。你可以让 Agent 把三者的强度绑到一个「冲击力」滑块上。选中撞击效果，右侧就会出现这个滑块。换个对象，面板会跟着变。
+[迫降回放](examples/cuts/main.py) 用了两次同一段原片。得分贴图跟着 `clip("impact")`，较轻的音效跟着 `clip("replay")`。你可以在时间线上分别修剪这两次落地。原片保持不变，松手保存后，Agent 就能通过 Python 读到新的剪点。
 
-![月球迫降示例中，左侧选中了撞击效果，右侧显示冲击力、闪光和镜头控件，底部是可修剪的时间线](docs/images/moon.png)
+## 用 Python 给效果配一个控制面板
 
-CutRepo 在 Linux 和 WSL2 上本地运行。网页编辑器和 Python 脚本共用同一份工程。自带示例无需模型密钥、Node.js 或 GPU。需要 AI 协作时，在工程目录中使用你自己的 Coding Agent。
+在[月球迫降](examples/moon/main.py)里，一个「冲击力」滑块同时控制闪光亮度、镜头震幅和撞击音量。选中撞击效果才显示这些控件，切换对象时面板也跟着换。
+
+<table>
+<tr><th>工程里的 Python 声明（节选）</th><th>网页里的实际控件</th></tr>
+<tr><td>
+
+```python
+from cutrepo import ui
+
+with ui.object("hit", "撞击效果", start=4, end=5.5):
+    impact = ui.slider(
+        "hit.power", "冲击力",
+        default=60, min=0, max=100
+    )
+```
+
+脚本在绘制画面和设置音量时读取 <code>impact.value</code>。颜色、开关和分组也由 Python 声明，新增这类控件无需改前端。
+
+</td><td><img src="docs/images/controls.png" width="245" alt="冲击力、闪光颜色、持续时间、衰减方式和镜头震动"></td></tr>
+</table>
+
+网页把你应用的修改写入 `scene.json`。比如你已调好冲击力，想让 Agent 只关掉震动，它可以在仓库根目录这样做。
+
+```python
+from cutrepo import Project
+
+project = Project.open("examples/moon")
+hit = project.objects["hit"].parameters
+print(hit.power)
+hit.shake = False
+project.save()
+```
+
+想改效果逻辑，可以[从对象跳到 VS Code 源码](docs/start.md)。想试另一种剪法，可以[用 Git 检查点保留当前版、对比同一帧](docs/agents.md)。定稿后可以[从一个工程导出多个版本](docs/rendering.md)。
 
 ## 快速开始
 
-准备 Python 3.10+ 和 Linux Git。在 Linux 终端或 WSL2 里执行以下命令。
+准备 Linux 或 WSL2、Python 3.10+ 和 Linux Git。第一个示例在本机运行，无需模型密钥、Node.js 或 GPU。
 
 ```bash
 git clone https://github.com/chenshao107/cutrepo.git
@@ -26,6 +65,8 @@ python -m pip install -e .
 ```
 
 打开 [localhost:8787](http://localhost:8787/)，选择「月球迫降」。
+
+![月球迫降示例中，左侧选中了撞击效果，右侧显示冲击力、闪光和镜头控件，底部是可修剪的时间线](docs/images/moon.png)
 
 1. 在左侧选「撞击效果」，拖动右侧的「冲击力」，观察当前帧。
 2. 点「应用全部改动」。等预览更新后，点「撞击」章节，按空格播放，听听声音的变化。
@@ -50,11 +91,11 @@ cutrepo open .
 
 > 用 replay.mp4 和 replay.srt 找出三个有反转的片段。先给我看候选时间和理由。选定后做一条 40 秒的粗剪，保留完整直播画面。把关键弹幕做成可选中的局部放大镜，让我自己调倍率。
 
-- **剪辑**　原片保持不变。拖动主轨两端修剪，松手自动保存。贴图、音频和脚本参数可以单独试调。
-- **审片**　选中对象或时间段，按 **M** 写反馈，按 **Ctrl + Enter** 保存。看完后点「复制批量指令」，交给 Agent 一次处理。
-- **继续开发**　效果逻辑在 `main.py`，已保存的剪点和参数在 `scene.json`。人和 Agent 都能读取、修改和回看版本。
+**看完整片，再集中交给 Agent 改。** 选中对象或时间段，按 **M** 写反馈，按 **Ctrl + Enter** 保存。每条意见都会带上时间位置和选中的对象。看完点「复制批量指令」，粘贴给 Agent，也可以直接这样说。
 
-网页不会自行调用模型。转录、检索和素材获取由 Agent 根据你的工具、[偏好](PREFERENCES.md)和授权执行。
+> 用 `cutrepo notes list` 读取待办。先保存一个 Git 检查点，保留我手调的剪点，一次处理这些意见。只归档已经完成的反馈 ID。
+
+网页不会自行调用模型。转录、检索和素材获取由你自己的 Agent 根据可用工具、[偏好](PREFERENCES.md)和授权执行。
 
 ## 示例工程
 

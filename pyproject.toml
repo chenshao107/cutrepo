@@ -22,4 +22,4 @@ package-dir = {"" = "src"}
 packages = ["cutrepo"]
 
 [tool.setuptools.package-data]
-cutrepo = ["web/*.html", "web/*.js", "web/*.css", "templates/*"]
+cutrepo = ["web/*.html", "web/*.js", "web/*.css", "web/*.svg", "templates/*"]

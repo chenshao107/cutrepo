@@ -1,4 +1,4 @@
-# CutRepo
+# <img src="src/cutrepo/web/logo.svg" width="36" height="36" align="absmiddle" alt=""> CutRepo
 
 [![CI](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/chenshao107/cutrepo/actions/workflows/ci.yml)
 

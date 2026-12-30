@@ -89,6 +89,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == '/':
             return self.reply((WEB/'home.html').read_bytes(), 'text/html; charset=utf-8')
+        if self.path == '/logo.svg':
+            return self.reply((WEB/'logo.svg').read_bytes(), 'image/svg+xml')
         if self.path == '/api/projects':
             return self.reply(dict(app='cutrepo', projects=self.server.library.listing()))
         cover = re.fullmatch(r'/covers/([a-f0-9]{20})/([0-9]+)\.jpg', self.path)

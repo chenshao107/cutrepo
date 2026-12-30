@@ -2,6 +2,7 @@
 <html lang="zh-CN">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <title>工程列表 · CutRepo</title>
   <style>
     * {
@@ -43,19 +44,11 @@
       height: 66px;
     }
     b.logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
       font: bold 20px Arial;
       letter-spacing: -0.65px;
-    }
-    .logo:before {
-      content: "";
-      box-sizing: border-box;
-      display: inline-block;
-      width: 18px;
-      height: 16px;
-      border: 5px solid var(--mint);
-      margin-right: 10px;
-      vertical-align: -1px;
-      transform: skew(-18deg);
     }
     small,
     .note,
@@ -292,7 +285,7 @@
   </style>
   <header>
     <nav>
-      <b class="logo">CutRepo</b
+      <b class="logo"><img src="/logo.svg" width="26" height="26" alt="" />CutRepo</b
       ><small class="right" id="count">本地工作区</small>
     </nav>
   </header>

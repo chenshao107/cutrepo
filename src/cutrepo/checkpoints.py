@@ -120,7 +120,9 @@ class Checkpoints:
                 data = self._legacy(file.name)
                 data.pop('files')
                 rows.append(dict(id=file.name, kind='legacy', **data))
-        return sorted(rows, key=lambda r: datetime.fromisoformat(r['time']), reverse=True)
+        # Python 3.10 needs an explicit UTC offset for Git's trailing Z.
+        return sorted(rows, key=lambda r: datetime.fromisoformat(r['time'].replace('Z', '+00:00')),
+                      reverse=True)
 
     def _read(self, key):
         if not isinstance(key, str):

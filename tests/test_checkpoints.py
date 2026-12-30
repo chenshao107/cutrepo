@@ -20,6 +20,11 @@ class CheckpointTest(unittest.TestCase):
         self.main.write_text("raise Exception('never import me')")
         self.cp = Checkpoints(self.root)
 
+    def test_history_sorts_utc_and_offset_timestamps(self):
+        rows = [{'time': '2026-12-30T12:42:47+08:00'}, {'time': '2026-12-30T04:42:48Z'}]
+        with patch.object(self.cp.history, 'rows', return_value=rows):
+            self.assertEqual(self.cp._list(), rows[::-1])
+
     def test_round_trip(self):
         for name in ['cards/a.html', 'a.svg', 'stickers/a.png', 'assets.lock', 'analysis/t.json',
                      'output/test.json', 'raw.mp4', 'unrelated.json', '.env', 'scene.json']:

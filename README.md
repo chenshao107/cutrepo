@@ -101,6 +101,10 @@ cutrepo open .
 
 > 用 replay.mp4 和 replay.srt 找出三个有反转的片段。先给我看候选时间和理由。选定后做一条 40 秒的粗剪，保留完整直播画面。把关键弹幕做成可选中的局部放大镜，让我自己调倍率。
 
+想让 Agent 自己选题，可以在 CutRepo 仓库根目录启动它，直接用内置的[选材 Skill](.agents/skills/cutrepo-select-footage/SKILL.md)。其中有 [VTuber 选材原则和实剪案例](.agents/skills/cutrepo-select-footage/references/vtuber.md)。
+
+> 帮我把 workspace/live 里的虚拟主播录播剪成 B 站切片，给没看过这场的人看。直接出可编辑的粗剪，条数看内容。
+
 **看完整片，再集中交给 Agent 改。** 选中对象或时间段，按 **M** 写反馈，按 **Ctrl + Enter** 保存。每条意见都会带上时间位置和选中的对象。看完点「复制批量指令」，粘贴给 Agent，也可以直接这样说。
 
 > 用 `cutrepo notes list` 读取待办。先保存一个 Git 检查点，保留我手调的剪点，一次处理这些意见。只归档已经完成的反馈 ID。

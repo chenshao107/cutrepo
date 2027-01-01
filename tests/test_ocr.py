@@ -25,7 +25,7 @@ class OcrTests(TestCase):
 
     def test_boxes_are_in_original_space_and_reappearing_text_is_retained(self):
         box = [[1.5, 2], [99, 2], [99, 20.3], [1.5, 20.3]]
-        hits = iter([['琪琪', '琪琪'], ['琪琪', '分'], [], ['琪琪']])
+        hits = iter([['比分', '比分'], ['比分', '胜'], [], ['比分']])
 
         def engine(pixels):
             self.assertEqual(pixels.shape, (60, 120, 3))
@@ -35,8 +35,8 @@ class OcrTests(TestCase):
         result = collect(enumerate([Frame()] * 4), engine, out, (80, 60, 120, 60))
         self.assertEqual(result, (4, 3))
         rows = list(csv.reader(out.getvalue().splitlines(), delimiter='\t'))
-        self.assertEqual(rows[1], ['0.000', '琪琪', '0.980', '81', '62', '98', '19'])
-        self.assertEqual([r[:2] for r in rows[2:]], [['1.000', '分'], ['3.000', '琪琪']])
+        self.assertEqual(rows[1], ['0.000', '比分', '0.980', '81', '62', '98', '19'])
+        self.assertEqual([r[:2] for r in rows[2:]], [['1.000', '胜'], ['3.000', '比分']])
 
     def test_full_log_and_empty_video(self):
         def engine(pixels):

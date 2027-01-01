@@ -134,10 +134,10 @@ python -m tools.scout levels workspace/录播.mp4 --start 240 --end 300 --window
 from tools.scout.keywords import keywords
 from tools.scout.search import local_bge, search
 
-texts = {"a": "她说自己什么都会", "b": "上辈子可能会弹吉他"}
+texts = {"a": "最后一轮开始了", "b": "没想到最后一秒反超了"}
 tags = keywords(texts)
 encode_queries, encode = local_bge("workspace/models/bge")
-hits = search(texts, ["回答出人意料"], encode, encode_queries=encode_queries)
+hits = search(texts, ["比赛逆转"], encode, encode_queries=encode_queries)
 ```
 
 也可以传入自己的批量向量函数 `encode(list_of_strings)`，每条文本对应一行向量。每个问题返回按相似度排序的 `(原键, 分数, 段内字符起点, 原文摘录)`。取音量数据用 `from tools.scout.levels import levels` 后调用 `levels(path, window=5)`。
@@ -156,7 +156,7 @@ workspace/.ocr/bin/python -m pip install -r tools/requirements-ocr.txt
 ```bash
 workspace/.ocr/bin/python tools/ocr.py 录播.mp4 workspace/analysis/弹幕.tsv \
   --start 120 --end 150 --every 0.5 --crop 80 620 600 200
-cut -f1,2 workspace/analysis/弹幕.tsv | grep -E '琪琪|保险|销售'
+cut -f1,2 workspace/analysis/弹幕.tsv | grep -E '反超|逆转|决胜'
 ```
 
 默认识别整帧，时间范围为整段视频，采样间隔为 2 秒。默认合并同帧和相邻采样中完全相同的文字，消失后再出现会重新记录。加 `--all` 保留每次命中。输出路径须为新文件。

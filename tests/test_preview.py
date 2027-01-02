@@ -91,6 +91,59 @@ class PreviewTest(unittest.TestCase):
             job.cut(dict(version=job.status['version'], revision=job.store.read()[1],
                          command=dict(op='undo')))
 
+    def test_history_across_drafts_cuts_restart_and_external_edit(self):
+        job = self.session
+        job.configure_preview('manual')
+
+        def current():
+            return dict(version=job.status['version'], revision=job.store.read()[1])
+
+        def history():
+            return job.operations.describe(current()['revision'], job.published[1])
+
+        def travel(op, **fields):
+            with job.lock:
+                job.cut(dict(current(), command=dict(op=op, **fields)))
+
+        with job.lock:
+            job.edit_project('/layers', dict(current(), steps=[{'icon': {'scale': 1.5}}],
+                                             values={'icon': {'scale': 1.5, 'x': 31}}))
+        travel('trim', id='clip_0', start=0, end=8)
+        original = history()
+        self.assertEqual(len(original['entries']), 4)
+        self.assertIn('缩放', original['entries'][1]['label'])
+        job.close()
+        self.session = job = Session(self.root)
+        self.addCleanup(job.close)
+        self.wait(lambda s: s.get('version') and not s['busy'])
+        self.assertEqual(history(), original)
+        travel('undo')
+        self.assertIsNone(job.store.read()[0]['timeline'])
+        travel('undo')
+        self.assertEqual(job.store.read()[0]['overrides']['icon'], {'scale': 1.5})
+        travel('undo')
+        self.assertEqual(job.store.read()[0]['overrides'], {})
+        with self.assertRaises(Conflict):
+            travel('undo')
+        travel('redo')
+        travel('jump', target=original['current'])
+        self.assertEqual(job.store.read()[0]['timeline']['clips'][0]['out'], 8)
+        travel('undo')
+        travel('trim', id='clip_0', start=0, end=7)
+        with self.assertRaises(Conflict):
+            travel('jump', target=original['current'])
+        with self.assertRaises(Conflict):
+            travel('redo')
+        self.main.write_text(SCRIPT + '# external change')
+        with self.assertRaises(Conflict):
+            travel('undo')
+        job.configure_preview('refresh')
+        self.wait(lambda s: not s['busy'] and not s['stale'])
+        self.assertTrue(history()['boundary'])
+        with self.assertRaises(Conflict):
+            travel('undo')
+        self.assertEqual(job.store.read()[0]['timeline']['clips'][0]['out'], 7)
+
     def test_cut_conflict_and_manual_playback(self):
         job = self.session
         job.configure_preview('manual')

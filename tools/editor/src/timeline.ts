@@ -1,3 +1,4 @@
+import { setupHistory, type Travel } from "./history";
 import { setupRail } from "./rail";
 import { boundaryPreview } from "./boundary";
 import { readOnly } from "./preview";
@@ -5,12 +6,12 @@ import { $, errorMessage } from "./dom";
 import type { ReadyStatus, Player, Span, Status, Timeline } from "./model";
 import type { Controls } from "./controls";
 import type { Layers } from "./layers";
-type Command =
+type Command = Travel
   | { op: "split"; start: number }
   | { op: "keep" | "remove" | "trim"; start: number; end: number }
   | { op: "move"; index: number }
   | { op: "slip" | "roll"; delta: number }
-  | { op: "duplicate" | "delete" | "reset" | "undo" };
+  | { op: "duplicate" | "delete" | "reset" };
 
 export function setupTimeline({
   video,
@@ -23,6 +24,7 @@ export function setupTimeline({
 }: Player & { saved: (s: ReadyStatus, selected: string) => void; select: (start: number, end: number) => void; loopCut: (time: number) => void; controls: Controls; layers: Layers }) {
   const preview = boundaryPreview();
   const rail = setupRail();
+  const history = setupHistory(layers, command => void change(command));
   const strip = $("segments");
   let source: Timeline,
     displayed: Timeline,
@@ -34,7 +36,7 @@ export function setupTimeline({
     message = "",
     index = 0,
     synced = true,
-    canUndo = false,
+    historyStatus: Status | undefined,
     activity = "",
     revision = "",
     busy = false,
@@ -72,8 +74,7 @@ export function setupTimeline({
     $("split", "button").disabled = blocked || !video.readyState || !synced || frame <= 0 || frame >= total || boundary;
     $("remove-range", "button").disabled = $("keep-range", "button").disabled =
       blocked || !synced || full || Math.round(start * source.fps) >= Math.round(end * source.fps);
-    // Saving a layer changes the revision and invalidates the previous cut history.
-    $("undo-cut", "button").disabled = blocked || !canUndo || draft;
+    history.update(blocked, historyStatus);
     $("original", "button").disabled = blocked || original();
     $("left", "button").disabled = blocked || index === 0;
     $("right", "button").disabled = blocked || index === cuts.length - 1;
@@ -240,8 +241,9 @@ export function setupTimeline({
   }
 
   async function change(command: Command, withAttached = false) {
-    if (isBlocked() || (command.op === "undo" && layers.dirty())) return;
+    if (isBlocked() || (["undo", "redo"].includes(command.op) && layers.dirty())) return;
     const id = ids[index];
+    if (command.op === "undo" || command.op === "jump") layers.rememberRedo(historyStatus?.history?.current);
     video.pause();
     pending = true;
     message = "";
@@ -280,7 +282,6 @@ export function setupTimeline({
   $("remove-range", "button").onclick = () => change({ op: "remove", ...range() });
   $("keep-range", "button").onclick = () => change({ op: "keep", ...range() });
   $("original", "button").onclick = () => change({ op: "reset" });
-  $("undo-cut", "button").onclick = () => change({ op: "undo" });
   $("left", "button").onclick = () => change({ op: "move", index: index - 1 });
   $("right", "button").onclick = () => change({ op: "move", index: index + 1 });
   $("duplicate", "button").onclick = () => change({ op: "duplicate" });
@@ -331,7 +332,7 @@ export function setupTimeline({
     },
     status(s: Status) {
       busy = s.cut ? s.preview.paused : readOnly(s);
-      canUndo = !!s.undoCut;
+      historyStatus = s;
       activity = s.cut ? (s.cut.runs ? "已保存 · 即时播放" : "已保存 · 播放器显示旧版") : "";
       update();
     },

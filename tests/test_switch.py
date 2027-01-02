@@ -92,10 +92,44 @@ def check_layer_before_cut(page):
     status = fetch(page.url + 'status')
     assert status['layerValues']['badge']['scale'] == 1.15
     assert status['cut']['timeline']['segments'][1] == [12, 27]
+    assert len(status['history']['entries']) == 3
+    page.keyboard.press('Control+z')
+    page.wait_for_selector('#redo-cut:enabled')
+    assert fetch(page.url + 'status')['layerValues']['badge']['scale'] == 1.15
+    page.keyboard.press('Control+z')
+    page.wait_for_selector('#undo-cut:disabled')
+    assert fetch(page.url + 'status')['layerValues']['badge']['scale'] == 1
+    page.keyboard.press('Control+Shift+z')
+    page.wait_for_selector('#undo-cut:enabled')
+    page.keyboard.press('Control+y')
+    page.wait_for_selector('#redo-cut:disabled')
+    page.click('#history-open')
+    page.locator('#history-steps button').first.click()
+    page.wait_for_selector('#history-steps button:first-child[aria-current]')
+    assert fetch(page.url + 'status')['layerValues']['badge']['scale'] == 1
+    page.locator('#history-steps button').last.click()
+    page.wait_for_selector('#history-steps button:last-child[aria-current]')
+    assert fetch(page.url + 'status')['cut']['timeline']['segments'][1] == [12, 27]
+    page.click('#history-checkpoints')
+    page.wait_for_selector('#checkpoints[open]')
+    page.click('#project-close')
+    # Revisit an undone draft after stepping across its saved base.
+    page.click('#undo-cut')
+    page.wait_for_selector('#layer-props:enabled', state='attached')
+    page.click('.layer-row[data-layer="badge"]')
+    scale.fill('130')
+    scale.press('Tab')
+    page.click('#undo-cut')
+    assert scale.input_value() == '115'
     page.click('#undo-cut')
     page.wait_for_selector('#undo-cut:disabled')
-    assert fetch(page.url + 'status')['layerValues']['badge']['scale'] == 1.15
-    print('PASS middle trim saves layer first, keeps failed draft and undoes only the cut')
+    page.click('#redo-cut')
+    page.wait_for_selector('#undo-cut:enabled')
+    page.click('#redo-cut')
+    page.wait_for_selector('#layer-commit:visible')
+    assert scale.input_value() == '130'
+    page.click('#layer-discard')
+    print('PASS failed draft, saved layer and trim, shortcuts, history jumps and checkpoints')
 
 
 def check(browser, root):

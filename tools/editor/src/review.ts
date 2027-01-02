@@ -235,6 +235,12 @@ function setLoop(active: boolean) {
 }
 document.onkeydown = (e) => {
   if (!(e.target instanceof Element) || e.target.closest(".source-editor, dialog")) return;
+  if (e.defaultPrevented || e.isComposing || e.target.closest("textarea,input,select,[contenteditable=true]")) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY")) {
+    e.preventDefault();
+    $(e.shiftKey || e.code === "KeyY" ? "redo-cut" : "undo-cut", "button").click();
+    return;
+  }
   if (layers.key(e)) return;
   if (e.target.matches("textarea,input,select") || e.ctrlKey || e.metaKey || e.altKey) return;
   const shortcuts: Record<string, () => void> = {

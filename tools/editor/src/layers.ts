@@ -839,8 +839,6 @@ export function setupLayers({
     $("layer-save").textContent = items.some((i) => i.kind === "audio") ? "保存调整" : "保存图层";
     $("layer-save", "button").disabled = !canSave();
     $("layer-discard", "button").disabled = saving;
-    $("layer-undo", "button").disabled = blocked || !undo.length;
-    $("layer-redo", "button").disabled = blocked || !redo.length;
     $("objects").inert = dirty();
     $("inspector").inert = dirty();
     if (!item) return;
@@ -971,15 +969,22 @@ export function setupLayers({
   function locate(item: Track) {
     pick(item, item.spans[0]?.[0]);
   }
-  function history(from: Styles[], to: Styles[]) {
-    if (!from.length || blocked || drag) return;
-    to.push(values);
-    values = from.pop()!;
-    refresh();
+  // A draft undone all the way to its saved base can still be redone after
+  // stepping back through older saved operations, then returning to that base.
+  let future: { base: number; revision: string; states: Styles[] } | undefined;
+  function rememberRedo(base?: number | null) {
+    if (base && !undo.length && redo.length && !dirty()) {
+      future = { base, revision, states: redo.slice() };
+    }
   }
-  function record(previous: Styles) {
+  let typing = "";
+  function record(previous: Styles, field = "") {
     if (same(previous, values)) return;
-    undo.push(previous);
+    // The field editor owns per-character undo. Keep a single timeline entry
+    // for consecutive changes to the same cue.
+    if (!field || field !== typing) undo.push(previous);
+    typing = field;
+    future = undefined;
     if (undo.length > 100) undo.shift();
     redo.length = 0;
     $("layer-message").textContent = "";
@@ -990,7 +995,8 @@ export function setupLayers({
     if (v.locked && patch.locked !== false) return;
     const old = values;
     values = { ...values, [id]: patched<Style>(v, patch) };
-    record(old);
+    const field = patch.sources && Object.keys(patch.sources).find(k => v.sources?.[k] !== patch.sources?.[k]);
+    record(old, field ? JSON.stringify([id, field]) : "");
     refresh();
   }
   function reorder(direction: number, item = selected()) {
@@ -1031,8 +1037,6 @@ export function setupLayers({
       if (e.key === "Enter") input.blur();
     };
   }
-  $("layer-undo", "button").onclick = () => history(undo, redo);
-  $("layer-redo", "button").onclick = () => history(redo, undo);
   $("raise", "button").onclick = () => reorder(1);
   $("lower", "button").onclick = () => reorder(-1);
   $("center-layer", "button").onclick = () => edit({ x: W / 2, y: H / 2 });
@@ -1182,10 +1186,7 @@ export function setupLayers({
       e.target.matches("input,select,textarea")
     )
       return false;
-    if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && (e.shiftKey ? redo : undo).length) {
-      if (e.shiftKey) history(redo, undo);
-      else history(undo, redo);
-    } else if (selection && e.key === "Escape") {
+    if (selection && e.key === "Escape") {
       if (drag) finish(true);
       else {
         clear();
@@ -1212,8 +1213,7 @@ export function setupLayers({
     const { texts, ...rest } = style;
     return { ...rest, sources: texts };
   }
-  function writeStyle(item: Track): WireStyle | AudioStyle {
-    const style = values[item.id];
+  function writeStyle(item: Track, style: Style): WireStyle | AudioStyle {
     if (item.kind === "audio" || !item.legacy) return style;
     const { sources, ...rest } = style;
     return { ...rest, texts: sources };
@@ -1227,6 +1227,7 @@ export function setupLayers({
     );
     values = saved;
     revision = s.layerRevision;
+    typing = "";
     undo.length = redo.length = 0;
     conflict = false;
     $("layer-message").textContent = "";
@@ -1369,7 +1370,13 @@ export function setupLayers({
       $("layer-library").hidden =
       $("layer-tracks").hidden =
         !items.length;
+    if (!undo.length && redo.length && revision === s.layerRevision) rememberRedo(s.history?.current);
     accept(s);
+    if (future && !s.history?.entries.some(row => row.id === future?.base)) future = undefined;
+    if (future && s.history?.current === future.base && revision === future.revision) {
+      redo.push(...future.states);
+      future = undefined;
+    }
     fit();
   }
   function block(value: boolean) {
@@ -1481,21 +1488,64 @@ export function setupLayers({
 
   $("layer-discard", "button").onclick = () => {
     values = saved;
+    typing = "";
     undo.length = redo.length = 0;
     refresh();
   };
+  function delta(a: Styles, b: Styles) {
+    return Object.fromEntries(items.filter(x => !same(a[x.id], b[x.id])).map(x => [x.id, writeStyle(x, b[x.id])]));
+  }
+
+  function draftLabels() {
+    const states = [...undo, values, ...redo.slice().reverse()];
+    return states.slice(1).map((next, i) => {
+      const item = items.find(x => !same(states[i][x.id], next[x.id]));
+      if (!item) return "调整图层";
+      const a = states[i][item.id], b = next[item.id];
+      const action = "muted" in b ? "调整音频" : "scale" in a && a.scale !== b.scale ? "缩放" :
+        !same(a.sources, b.sources) ? "编辑文字或源码" : "调整";
+      return action + " · " + item.name;
+    });
+  }
+
+  function goDraft(index: number) {
+    if (blocked || drag || index < 0 || index > undo.length + redo.length) return;
+    typing = "";
+    while (index < undo.length) {
+      redo.push(values);
+      values = undo.pop()!;
+    }
+    while (index > undo.length) {
+      undo.push(values);
+      values = redo.pop()!;
+    }
+    refresh();
+  }
+
   async function save() {
     if (!dirty() || !canSave()) return false;
-    const changes = Object.fromEntries(
-      items.filter((x) => !same(values[x.id], saved[x.id])).map((x) => [x.id, writeStyle(x)]),
-    );
+    const changes = delta(saved, values);
+    // Capture drag endpoints only. If intermediate text is large, keep the
+    // final adjustment as a single operation within the existing upload limit.
+    const steps = [];
+    let prev = saved, bytes = 0;
+    for (const state of undo) {
+      if (same(prev, state)) continue;
+      const change = delta(prev, state);
+      bytes += new Blob([JSON.stringify(change)]).size;
+      if (bytes > 512000) { steps.length = 0; break; }
+      steps.push(change);
+      prev = state;
+    }
+    const body = { version, revision, values: changes };
+    const batch = JSON.stringify({ ...body, steps });
     saving = true;
     block(true);
     try {
       const r = await fetch("./layers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version, revision, values: changes }),
+        body: new Blob([batch]).size > 1048576 ? JSON.stringify(body) : batch,
       });
       if (!r.ok)
         throw Error(r.status === 409 ? "工程已变更，请核对版本。" : "无法保存，请检查轨道属性。");
@@ -1530,6 +1580,10 @@ export function setupLayers({
     dirty,
     canSave,
     save,
+    draftLabels,
+    rememberRedo,
+    goDraft,
+    drafts: () => ({ index: undo.length, count: undo.length + redo.length, blocked: blocked || !!drag }),
     stale,
     selected: () => selection,
     reviewTarget() {

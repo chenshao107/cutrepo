@@ -276,3 +276,29 @@ canvas + .clip-label img { height: 21px; }
   .transport { gap: 0; }
   #spec { display: none; }
 }
+
+/* The operation list floats above the timeline and stays open across jumps. */
+#history-open { white-space: nowrap; font-size: 12px; padding: 4px 9px; margin-right: 8px; }
+#history-open:hover, body:has(#operation-history:popover-open) #history-open {
+  color: var(--mint); border-color: #51806f;
+}
+#operation-history {
+  position: fixed; inset: auto auto 25% 12px; margin: 0; width: min(365px, 94vw);
+  color: #ebedf2; border: 1px solid #434951; border-radius: 12px;
+  padding: 12px; background: #1b1e24; box-shadow: 0 12px 44px #0009;
+}
+#operation-history:popover-open { display: flex; flex-direction: column; }
+#history-steps { margin: 10px 0 0; overflow-y: auto; max-height: 330px; scrollbar-width: thin; }
+#history-steps button {
+  display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px;
+  text-align: left; font-size: 13px; background: transparent; border: 0;
+}
+#history-steps button::before { content: ""; flex: none; width: 6px; height: 6px; background: #808898; border-radius: 50%; }
+#history-steps button:hover { background: #303642; }
+#history-steps button.future { color: #a1a9b9; }
+#history-steps button[aria-current] { color: var(--mint); background: #253e37; opacity: 1; }
+#history-steps button[aria-current]::before { background: var(--mint); box-shadow: 0 0 0 3px #456758; }
+#history-steps span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#history-steps small { font-size: 11px; }
+#history-info { font-size: 12px; line-height: 1.6; color: #adb5c4; }
+#history-checkpoints { font-size: 12px; }

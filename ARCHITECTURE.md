@@ -32,6 +32,7 @@ flowchart LR
 | `scene.json` | 网页和 Python 共用的 [Project](src/cutrepo/project.py) 与 [Store](src/cutrepo/scene.py) | 保存剪点、参数覆盖、对象变换、复制关系和工程设置等 |
 | 原始素材、`stickers/`、可选的 `assets.lock` | 工程作者与[素材管理](src/cutrepo/assets.py) | 已登记的素材可以按内容校验和重新定位。普通路径仍依赖原有文件布局 |
 | `.review/` | 本地会话 | 预览视频、波形和缩略图可重建。审片反馈、归档和本机素材路径记录也在这里，清缓存时应保留 |
+| `.cutrepo/operations.sqlite3` | [网页操作历史](src/cutrepo/operations.py) | 保存最近 100 步压缩的编辑状态及当前位置，跨服务重启可用 |
 | Git 检查点 | [版本管理](src/cutrepo/history.py) | 回到指定的脚本和编辑状态。原始录播、外部依赖仍需单独保存 |
 
 **执行边界**　[Project.open](src/cutrepo/project.py) 在工程目录启动新的 Python 解释器，运行 [runtime.build](src/cutrepo/runtime.py)，取回可编辑的元数据和状态版本。进程隔离了不同工程的模块和工作目录。工程代码拥有运行用户的系统权限，打开、预览、导出和历史对比都应只使用可信工程。
@@ -136,6 +137,8 @@ sequenceDiagram
 | `Project.revision` | 我准备保存的编辑状态是否仍然有效？ | 工程状态内容变化 |
 | `Session.status["version"]` | 浏览器当前拿到哪一套预览媒体？ | 新预览通过输入校验并发布 |
 | Git 检查点 ID | 哪组受管理的工程文件可以恢复或对比？ | 创建检查点 |
+
+网页的撤销、重做和任意步骤跳转共用一条操作历史。图层草稿在浏览器中管理，保存时一并提交中间调整。服务端通过 `Project` 校验并记录步骤，只把最终结果写入 `scene.json`。历史写入和移动都检查工程状态版本与预览输入。外部修改或写入中断导致两处记录不匹配时，当前工程文件优先，下一次编辑重新建立起点。
 
 [检查点](src/cutrepo/checkpoints.py) 用临时 Git 索引生成提交，更新 `refs/cutrepo/checkpoints`，保留用户当前分支和暂存区。工程位于上级仓库跟踪的子目录时，可以使用独立的 `.cutrepo/history.git`。普通分支的推送不会自动携带这个自定义引用。
 

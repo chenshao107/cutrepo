@@ -279,6 +279,9 @@
     <section id="edit" class="timeline panel" aria-label="时间线">
       <div class="tool-scroll">
         <div class="toolbar" id="range-tools">
+          <button id="undo-cut" data-icon="undo" title="撤销 · Ctrl+Z" disabled>撤销</button>
+          <button id="redo-cut" data-icon="redo" title="重做 · Ctrl+Shift+Z / Ctrl+Y" disabled>重做</button>
+          <button id="history-open" popovertarget="operation-history" title="查看操作历史">操作历史</button>
           <div class="range-set">
             <button id="markIn" data-icon="mark-in" title="设置入点 · I">入点</button>
             <button id="markOut" data-icon="mark-out" title="设置出点 · O">出点</button>
@@ -286,14 +289,11 @@
             <button id="reset" data-icon="range" title="选择全片">全片</button>
             <div id="layer-tools" role="group" aria-label="叠加轨" hidden>
               <button id="magnet" data-icon="magnet" aria-pressed="true" title="吸附播放头、切点和图层边缘 · 按住 Alt 暂停">吸附</button>
-              <button id="layer-undo" data-icon="undo" title="撤销图层调整 · Ctrl+Z">撤销图层调整</button>
-              <button id="layer-redo" data-icon="redo" title="重做图层调整 · Ctrl+Shift+Z">重做图层调整</button>
             </div>
           </div>
           <button id="split" data-icon="split">按播放头切开</button>
           <button id="remove-range" data-icon="remove-range">删除选区</button>
           <button id="keep-range" data-icon="keep">仅留选区</button>
-          <button id="undo-cut" data-icon="undo">撤销剪辑</button>
           <button id="original" data-icon="restore">恢复原片</button>
           <div role="group" aria-label="选中片段">
             <button id="left" data-icon="left">前移片段</button>
@@ -502,6 +502,14 @@
       <div id="notes"></div>
     </aside>
   </main>
+  <section popover id="operation-history" aria-label="操作历史">
+    <div class="row"><strong>操作历史</strong><small id="history-count"></small>
+      <button class="right" data-icon="close" popovertarget="operation-history" popovertargetaction="hide">关闭历史</button>
+    </div>
+    <div id="history-steps"></div>
+    <p id="history-info" role="status"></p>
+    <button id="history-checkpoints">版本对比与检查点 ↗</button>
+  </section>
   <dialog id="project-dialog" aria-labelledby="project-title">
     <div class="row"><h2 id="project-title">工程设置与导出</h2><button class="right" id="project-close" data-icon="close">关闭工程设置</button></div>
     <form id="project-form">

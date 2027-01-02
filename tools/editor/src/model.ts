@@ -181,7 +181,14 @@ export interface LiveCut {
   background: string;
   runs: { shot: number | null; first: number; count: number }[] | null;
 }
+export interface OperationHistory {
+  current: number | null;
+  entries: { id: number; label: string; time: number }[];
+  boundary?: boolean;
+}
 interface Progress {
+  history?: OperationHistory;
+  historyError?: string;
   cut?: LiveCut;
   undoCut?: boolean;
   preview: { mode: "auto" | "manual"; paused: boolean; remaining: number; stale: boolean };

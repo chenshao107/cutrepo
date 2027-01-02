@@ -1,6 +1,5 @@
 """A project session owns its watcher, render jobs, review files and revision."""
 import base64
-from collections import deque
 from copy import deepcopy
 import json
 import math
@@ -14,6 +13,7 @@ import time
 
 from . import audio, documents, scene, timeline, ui
 from .project import Project
+from .operations import Operations, cut_label, layer_label
 from .playback import Playback
 from .worker import Worker, terminate
 
@@ -58,8 +58,7 @@ class Session:
         self.base_meta = self.playback = self.cut_state = None
         self.cut_deadline = 0.
         self.previous_playback = self.base_view = None
-        self.cut_history = deque(maxlen=60)
-        self.history_key = None
+        self.operations = Operations(self.store.root)
         self.manual = (self.store.cache / 'manual-preview').is_file()
         self.pause_until = 0.
         self.refresh = False
@@ -259,44 +258,49 @@ class Session:
         return bool(previous and previous.version == version and previous.revision == revision
                     and self.view[1] == revision and not self.cut_state)
 
-    def can_undo(self, revision):
-        return bool(self.cut_history and self.history_key == (revision, self.published[1]))
-
     def cut(self, data):
-        """Commit one command under the session lock. Undo includes attached copies."""
+        """Apply a command or restore a saved scene, preserving instant playback."""
         project = self.cut_project(data)
         before = deepcopy(project._data)
         previous = project.timeline.data()
         command = data['command']
-        undo = command['op'] == 'undo'
-        if undo:
-            if not self.can_undo(project.revision):
-                raise scene.Conflict('撤销记录已过期')
-            saved, timeline_data, selected = self.cut_history[-1]
-            project = Project(dict(self.base_meta, timeline=timeline_data),
-                              (deepcopy(saved), project.revision), store=self.store)
+        inputs = self.published[1]
+        raw = self.base_meta['playback']
+
+        def prepare(edit):
+            playback = Playback(edit, self.base_meta, self.status['version'], self.store, self.decode_audio)
+            projected = edit.metadata(deepcopy(raw['controls']), raw['chapters'])
+            return playback, projected
+
+        if command['op'] in ('undo', 'redo', 'jump'):
+            with self.operations.travel(project, inputs, command) as (saved, selected):
+                rebuild = plate(saved)[:2] != self.published[0][:2]
+                if not rebuild:
+                    base = project.timeline
+                    edit = (timeline.Timeline.from_data(saved['timeline'], base.shots)
+                            if saved['timeline'] else timeline.Timeline(base.fps, base.frames, shots=base.shots))
+                    Project(dict(self.base_meta, timeline=edit.data()), (saved, project.revision), store=self.store)
+                    playback, projected = prepare(edit)
+                    if selected not in edit.ids:
+                        selected = command.get('id') if command.get('id') in edit.ids else edit.ids[0]
+            if rebuild:
+                # The current plate has different controls or canvas geometry.
+                if self.cut_state:
+                    self.view = self.base_view
+                self.clear_cut()
+                self.status.update(stale=True, busy=not self.manual, error=None)
+                return None
+            project._data = saved
         else:
             if command['op'] == 'duplicate' and data.get('withAttached'):
                 selected = project.duplicate(command['id'], with_attached=True).id
             else:
                 selected = project.edit(**command).id
-            if project.timeline.data() == previous:
+            edit = project.timeline
+            if edit.data() == previous:
                 return selected
-
-        edit = project.timeline
-        playback = Playback(edit, self.base_meta, self.status['version'], self.store, self.decode_audio)
-        raw = self.base_meta['playback']
-        projected = edit.metadata(deepcopy(raw['controls']), raw['chapters'])
-        # Only renderers can publish a new media version. A cut only changes the
-        # time mapping and metadata, so old sprite sheets remain reusable.
-        if not self.can_undo(project.revision):
-            self.cut_history.clear()
-        project.save()
-        if undo:
-            self.cut_history.pop()
-        else:
-            self.cut_history.append((before, previous, command.get('id', previous['ids'][0])))
-        self.history_key = project.revision, self.published[1]
+            playback, projected = prepare(edit)
+            self.operations.save(project, inputs, before, cut_label(command, previous), command.get('id'))
         state = project._data, project.revision
         changed = plate(state[0]) != self.published[0]
         self.status.update(stale=changed, error=None)
@@ -348,6 +352,10 @@ class Session:
         status = self.status
         project = self.current_project(data)
         result = {'ok': True}
+        before = deepcopy(project._data)
+        intermediate = []
+        label = {'/candidate': '调整候选片段', '/settings': '修改工程设置', '/parameters': '应用脚本参数',
+                 '/timeline': '编辑时间线', '/groups': '调整编组'}.get(path)
         if path == '/candidate':
             project.set_candidate(data['key'], selected=data['selected'], shots=data['shots'])
         elif path == '/settings':
@@ -390,10 +398,12 @@ class Session:
                     raise ValueError('未知编组操作')
             result['selected'] = project.groups[key]['members'][0] if key in project.groups else None
         elif path == '/stickers':
+            label = '添加贴图 · ' + str(data.get('name', 'PNG'))[:40]
             if 'remove' in data or 'duplicate' in data:
                 key = data.get('remove', data.get('duplicate'))
                 if key not in project.values:
                     raise ValueError('未知图层')
+                label = ('删除' if 'remove' in data else '复制') + ' · ' + project.objects[key].name[:40]
                 if 'remove' in data:
                     project.delete(key)
                     key = None
@@ -415,6 +425,21 @@ class Session:
         elif path == '/layers':
             if not data['values']:
                 raise ValueError('空图层调整')
+            # Replay validated draft deltas in memory. Only the final scene is published.
+            steps = data.get('steps', [])
+            if not isinstance(steps, list) or len(steps) > self.operations.limit:
+                raise ValueError('图层历史过长')
+            draft = project
+            if steps:
+                draft = Project(project._meta, (deepcopy(before), project.revision), store=self.store)
+            for changes in steps:
+                if not changes:
+                    raise ValueError('空历史操作')
+                name = layer_label(draft, changes)
+                for key, style in changes.items():
+                    draft.update(key, **style)
+                intermediate.append((name, deepcopy(draft._data)))
+            label = layer_label(draft, data['values'])
             for key, style in data['values'].items():
                 project.update(key, **style)
         elif path == '/parameters':
@@ -437,7 +462,9 @@ class Session:
                 return dict(timeline=project.timeline.data(), selected=focus.id, attachments=pending)
             if pending:
                 project.copy_attachments(pending)
-        project.save()
+        if label is None:
+            raise ValueError('未知编辑操作')
+        self.operations.save(project, self.published[1], before, label, intermediate=intermediate)
         state = self.store.read()
         if plate(state[0]) != self.published[0]:
             status.update(stale=True, busy=not self.manual, error=None)

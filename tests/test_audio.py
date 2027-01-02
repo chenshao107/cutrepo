@@ -166,7 +166,7 @@ def browser_check(page, url, root):
     page.click('#play')
     page.click('#layer-visible')
     assert page.get_attribute('#layer-visible','data-icon') == 'muted'
-    page.click('#layer-undo')
+    page.click('#undo-cut')
     page.fill('[data-prop=start]', '48')
     page.keyboard.press('Enter')
     assert page.input_value('#media-in') == '3'

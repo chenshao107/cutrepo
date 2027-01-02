@@ -75,7 +75,7 @@ def check_layers(root, page):
     eye.click()
     assert not page.locator(score).is_visible()
     assert eye.get_attribute('data-icon') == page.get_attribute('#layer-visible','data-icon') == 'eye-off'
-    page.click('#layer-undo')
+    page.click('#undo-cut')
     assert eye.get_attribute('data-icon') == 'eye' and page.locator(score).is_visible()
     lock.click()
     assert eye.is_disabled() and page.get_attribute('#layer-lock','data-icon') == 'lock'
@@ -91,7 +91,7 @@ def check_layers(root, page):
     assert prop('x') < 440 and prop('y') > 125
     page.keyboard.press('Control+z')
     assert prop('x') == 469
-    page.click('#layer-redo')
+    page.click('#redo-cut')
     drag(score+' .se',20,14)
     assert prop('scale') > 110
     drag(score+' .turn',18,2)
@@ -110,7 +110,7 @@ def check_layers(root, page):
     assert prop('start') < start and prop('end')-prop('start') == end-start
     drag(clip+' .trim-end',-15,0)
     assert prop('end')-prop('start') < end-start
-    page.click('#layer-undo')
+    page.click('#undo-cut')
     page.click('#layer-discard')
     assert prop('x') == 469
     page.keyboard.press('Alt+ArrowRight')

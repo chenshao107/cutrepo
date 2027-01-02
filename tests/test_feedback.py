@@ -109,7 +109,7 @@ def browser_check(page, url, root):
     base.locator('[data-icon=raise]').click()
     assert page.locator('.sticker[data-layer=base]').evaluate('e=>e.style.zIndex')=='3'
     assert base.locator('[data-icon=raise]').is_disabled()
-    page.click('#layer-undo')
+    page.click('#undo-cut')
     assert page.locator('.sticker[data-layer=base]').evaluate('e=>e.style.zIndex')=='1'
     assert page.is_hidden('#layer-commit')
     page.click('[data-layer="title"].layer-row')

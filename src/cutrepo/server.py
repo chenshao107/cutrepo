@@ -81,7 +81,12 @@ class Handler(BaseHTTPRequestHandler):
         if 'meta' in data and not data.get('layerError'):
             data['meta'].pop('playback', None)
             revision = data.get('cut', {}).get('revision', data['layerRevision'])
-            data['undoCut'] = self.session.can_undo(revision)
+            try:
+                history = self.session.operations.describe(revision, self.session.published[1])
+                data['history'] = history
+                data['undoCut'] = bool(history['entries'] and history['entries'][0]['id'] != history['current'])
+            except (ValueError, OSError) as exc:
+                data['historyError'] = str(exc)
         return data
 
     def do_GET(self):

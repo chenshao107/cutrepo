@@ -30,6 +30,7 @@ export function setupTimeline({
     owners: Timeline["owners"],
     ids: string[],
     pending = false,
+    layerSaveFailed = false,
     message = "",
     index = 0,
     synced = true,
@@ -46,12 +47,18 @@ export function setupTimeline({
       ids[i] === s.id && cuts[i][0] === s.offset && cuts[i][1] === s.end);
   }
 
+  function isBlocked(draft = layers.dirty()) {
+    return busy || pending || controls.dirty() || (draft && !layers.canSave());
+  }
+
   function update() {
     if (!source) return;
     const { time, start, end } = current();
     const frame = Math.round(time * source.fps);
     const total = frames(source.segments);
-    const blocked = busy || pending || controls.dirty() || layers.dirty();
+    layers.block(pending || controls.dirty());
+    const draft = layers.dirty();
+    const blocked = isBlocked(draft);
     const full = start === 0 && Math.round(end * source.fps) === total;
     let offset = 0,
       boundary = false;
@@ -65,7 +72,8 @@ export function setupTimeline({
     $("split", "button").disabled = blocked || !video.readyState || !synced || frame <= 0 || frame >= total || boundary;
     $("remove-range", "button").disabled = $("keep-range", "button").disabled =
       blocked || !synced || full || Math.round(start * source.fps) >= Math.round(end * source.fps);
-    $("undo-cut", "button").disabled = blocked || !canUndo;
+    // Saving a layer changes the revision and invalidates the previous cut history.
+    $("undo-cut", "button").disabled = blocked || !canUndo || draft;
     $("original", "button").disabled = blocked || original();
     $("left", "button").disabled = blocked || index === 0;
     $("right", "button").disabled = blocked || index === cuts.length - 1;
@@ -75,8 +83,12 @@ export function setupTimeline({
     $("roll", "button").disabled = index === cuts.length - 1;
     $("loop-cut", "button").disabled = !video.readyState || !synced || index === cuts.length - 1;
     $("tools").inert = pending;
-    layers.block(pending || controls.dirty());
-    const text = message || (pending ? "正在保存…" : activity || "自动保存");
+    let text = activity || "自动保存";
+    if (!draft) layerSaveFailed = false;
+    if (draft) text = layers.canSave() ? "剪辑时自动保存图层" : "请先检查图层调整";
+    if (layerSaveFailed) text = "图层未保存，已保留草稿，剪辑未执行";
+    if (pending) text = "正在保存…";
+    if (message) text = message;
     if ($("cut-status").textContent !== text) $("cut-status").textContent = text;
   }
 
@@ -150,6 +162,9 @@ export function setupTimeline({
     grip.onclick = e => e.stopPropagation();
     grip.onpointerdown = down => {
       if (down.button !== 0 || !down.isPrimary || $("trim-fields", "fieldset").disabled) return;
+      // Preventing pointer focus would otherwise skip change on a typed layer value.
+      $("layer-inspector").querySelector<HTMLInputElement>("input:focus")?.blur();
+      if (isBlocked()) return;
       down.preventDefault();
       video.pause();
       inspect(i);
@@ -225,18 +240,27 @@ export function setupTimeline({
   }
 
   async function change(command: Command, withAttached = false) {
-    if (pending || busy || controls.dirty() || layers.dirty()) return;
+    if (isBlocked() || (command.op === "undo" && layers.dirty())) return;
+    const id = ids[index];
     video.pause();
     pending = true;
     message = "";
-    update();
     try {
+      // Start the save before update() locks the layer inspector. Only a committed
+      // command reaches here, so clicking or cancelling a grip keeps the draft.
+      const saving = layers.dirty() ? layers.save() : null;
+      update();
+      if (saving && !(await saving)) {
+        layerSaveFailed = true;
+        focus(index);
+        return;
+      }
       const res = await fetch("./cut", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           version, revision: revision || layers.revision(), withAttached,
-          command: { ...command, id: ids[index] },
+          command: { ...command, id },
         }),
       });
       if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "保存失败，请核对工程版本");

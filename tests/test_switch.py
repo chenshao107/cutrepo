@@ -53,6 +53,51 @@ def check_cold_animation(browser, url):
     print('PASS cold overlay start, playback across sheets and paused reverse seek')
 
 
+def check_layer_before_cut(page):
+    page.click('.layer-row[data-layer="badge"]')
+    scale = page.locator('[data-prop="scale"]')
+    scale.fill('115')
+    # Drag straight from a typed number, without Enter or Tab.
+    clip = page.locator('#segments button[data-clip="b"]')
+    requests = []
+    def track(request):
+        if request.url.endswith(('/layers', '/cut')):
+            requests.append(request.url.split('/')[-1])
+    page.on('request', track)
+
+    def drag():
+        box = clip.locator('[data-edge="end"]').bounding_box()
+        x, y = box['x'] + 6, box['y'] + 10
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + clip.bounding_box()['width'] / 4, y, steps=4)
+        assert '+3 帧' in page.inner_text('#boundary')
+        assert not requests
+        page.mouse.up()
+
+    page.route('**/layers', lambda route: route.fulfill(status=409), times=1)
+    drag()
+    page.wait_for_function("document.querySelector('#cut-status').textContent.includes('剪辑未执行')")
+    assert requests == ['layers']
+    assert page.is_visible('#layer-save')
+    assert scale.input_value() == '115'
+    assert page.input_value('#out-frame') == '24'
+    requests.clear()
+    drag()
+    page.wait_for_selector('#undo-cut:enabled')
+    assert requests == ['layers', 'cut']
+    page.remove_listener('request', track)
+    page.reload()
+    page.wait_for_selector('#undo-cut:enabled')
+    status = fetch(page.url + 'status')
+    assert status['layerValues']['badge']['scale'] == 1.15
+    assert status['cut']['timeline']['segments'][1] == [12, 27]
+    page.click('#undo-cut')
+    page.wait_for_selector('#undo-cut:disabled')
+    assert fetch(page.url + 'status')['layerValues']['badge']['scale'] == 1.15
+    print('PASS middle trim saves layer first, keeps failed draft and undoes only the cut')
+
+
 def check(browser, root):
     def run(command, *args):
         return subprocess.check_output([CLI, command, '--port', '18789', *args], text=True).strip()
@@ -188,6 +233,22 @@ p.save()
     assert (b/'main.py').is_file()
     assert not errors, errors
     print('PASS project close and forget without affecting another preview')
+
+    autosave = root/'autosave'
+    autosave.mkdir()
+    (autosave/'main.py').write_text(f"""
+from cutrepo import MediaSource, Sequence, shot, ui
+from PIL import Image
+ui.layer('badge', 'Badge', Image.new('RGB', (60,60), 'blue'))
+def build():
+    s = MediaSource({str(b/'overlay.mp4')!r})
+    return Sequence([shot('a', s, 0, .5), shot('b', s, 1, 1.5), shot('c', s, 2, 2.5)]).compose(fps=24)
+""")
+    other.goto(run('open', str(autosave)))
+    other.wait_for_function('window.video?.readyState>=2')
+    other.select_option('#preview-mode', 'manual')
+    other.wait_for_function("async () => (await (await fetch('./status')).json()).preview.mode === 'manual'")
+    check_layer_before_cut(other)
 
     trim = root/'trim'
     trim.mkdir()

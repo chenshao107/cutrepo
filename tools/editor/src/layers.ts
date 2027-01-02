@@ -821,6 +821,13 @@ export function setupLayers({
     }
   }
 
+  function canSave() {
+    return !blocked && !conflict && !drag && !items.some(
+      (i) => i.kind !== "audio" &&
+        (i.pending || (i.edits && [...i.edits.values()].some((line) => line.pending))),
+    );
+  }
+
   function panel() {
     sampleChanged();
     $("add-png", "button").disabled = !version || blocked || dirty();
@@ -830,14 +837,7 @@ export function setupLayers({
     $("no-selection").hidden = !!item || !!controls.selected();
     $("layer-commit").hidden = !dirty();
     $("layer-save").textContent = items.some((i) => i.kind === "audio") ? "保存调整" : "保存图层";
-    $("layer-save", "button").disabled =
-      blocked ||
-      conflict ||
-      items.some(
-        (i) =>
-          i.kind !== "audio" &&
-          (i.pending || (i.edits && [...i.edits.values()].some((line) => line.pending))),
-      );
+    $("layer-save", "button").disabled = !canSave();
     $("layer-discard", "button").disabled = saving;
     $("layer-undo", "button").disabled = blocked || !undo.length;
     $("layer-redo", "button").disabled = blocked || !redo.length;
@@ -1484,8 +1484,8 @@ export function setupLayers({
     undo.length = redo.length = 0;
     refresh();
   };
-  $("layer-save", "button").onclick = async () => {
-    if (blocked || !dirty() || conflict) return;
+  async function save() {
+    if (!dirty() || !canSave()) return false;
     const changes = Object.fromEntries(
       items.filter((x) => !same(values[x.id], saved[x.id])).map((x) => [x.id, writeStyle(x)]),
     );
@@ -1501,14 +1501,17 @@ export function setupLayers({
         throw Error(r.status === 409 ? "工程已变更，请核对版本。" : "无法保存，请检查轨道属性。");
       const data: LayerState = await r.json();
       accept(data);
+      return true;
     } catch (e) {
       $("layer-message").textContent = errorMessage(e);
+      return false;
     } finally {
       saving = false;
       block(false);
       refresh();
     }
-  };
+  }
+  $("layer-save", "button").onclick = () => void save();
   window.addEventListener("beforeunload", (e) => {
     if (dirty()) {
       e.preventDefault();
@@ -1525,6 +1528,8 @@ export function setupLayers({
     clear,
     key,
     dirty,
+    canSave,
+    save,
     stale,
     selected: () => selection,
     reviewTarget() {
